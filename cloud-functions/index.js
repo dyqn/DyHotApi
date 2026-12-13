@@ -1536,7 +1536,7 @@ var getList16 = async (options, noCache) => {
 };
 
 // src/routes/github.ts
-import fetch from "node-fetch";
+import fetch2 from "node-fetch";
 import * as cheerio from "cheerio";
 var typeMap6 = {
   daily: "\u65E5\u699C",
@@ -1608,7 +1608,7 @@ async function getTrendingRepos(type = "daily", ttl = 60 * 60 * 24) {
     try {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 2e4);
-      const response = await fetch(url, {
+      const response = await fetch2(url, {
         headers: headers2,
         signal: controller.signal
       });
@@ -2603,28 +2603,47 @@ var handleRoute37 = async (_, noCache) => {
   };
   return routeData;
 };
-var getList36 = async (noCache) => {
-  const url = `https://ngabbs.com/nuke.php?__lib=load_topic&__act=load_topic_reply_ladder2&opt=1&all=1`;
-  const result = await post({
-    url,
-    noCache,
-    headers: {
-      Accept: "*/*",
-      Host: "ngabbs.com",
-      Referer: "https://ngabbs.com/",
-      Connection: "keep-alive",
-      "Content-Length": "11",
-      "Accept-Encoding": "gzip, deflate, br",
-      "Accept-Language": "zh-Hans-CN;q=1",
-      "Content-Type": "application/x-www-form-urlencoded",
-      "User-Agent": "Apifox/1.0.0 (https://apifox.com)",
-      "X-User-Agent": "NGA_skull/7.3.1(iPhone13,2;iOS 17.2.1)"
-    },
-    body: {
-      __output: "14"
+var REQUEST_URL = "https://ngabbs.com/nuke.php?__lib=load_topic&__act=load_topic_reply_ladder2&opt=1&all=1";
+var fetchNga = async (noCache) => {
+  if (noCache) await delCache(REQUEST_URL);
+  else {
+    const cached = await getCache(REQUEST_URL);
+    if (cached) {
+      return { fromCache: true, updateTime: cached.updateTime, data: cached.data };
     }
-  });
-  const list = result.data.result[0];
+  }
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), config.REQUEST_TIMEOUT);
+  let response;
+  try {
+    response = await fetch(REQUEST_URL, {
+      method: "POST",
+      headers: {
+        Accept: "*/*",
+        Referer: "https://ngabbs.com/",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "User-Agent": "Apifox/1.0.0 (https://apifox.com)",
+        "X-User-Agent": "NGA_skull/7.3.1(iPhone13,2;iOS 17.2.1)"
+      },
+      body: "__output=14",
+      signal: controller.signal
+    });
+  } finally {
+    clearTimeout(timeout);
+  }
+  if (!response.ok) {
+    throw new Error(`NGA request failed with status ${response.status}`);
+  }
+  const data = await response.json();
+  const updateTime = (/* @__PURE__ */ new Date()).toISOString();
+  if (!noCache) await setCache(REQUEST_URL, { data, updateTime });
+  logger_default.info(`\u2705 [${response.status}] NGA request was successful`);
+  return { fromCache: false, updateTime, data };
+};
+var getList36 = async (noCache) => {
+  const result = await fetchNga(noCache);
+  const raw = result.data?.result?.[0];
+  const list = Array.isArray(raw) ? raw : [];
   return {
     ...result,
     data: list.map((v) => ({
