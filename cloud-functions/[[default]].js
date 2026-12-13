@@ -4131,9 +4131,11 @@ var app_default = app2;
 async function onRequest(context) {
   return app_default.fetch(context.request, context.env ?? {});
 }
-var handler2 = getRequestListener(app_default.fetch);
-var entry_default = handler2;
+var eoHandler = getRequestListener(app_default.fetch);
 export {
-  entry_default as default,
+  eoHandler,
   onRequest
 };
+
+export default eoHandler;
+
