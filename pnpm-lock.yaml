@@ -84,6 +84,9 @@ importers:
       cross-env:
         specifier: ^7.0.3
         version: 7.0.3
+      esbuild:
+        specifier: ^0.25.8
+        version: 0.25.8
       eslint:
         specifier: ^9.32.0
         version: 9.32.0
