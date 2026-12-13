@@ -37,9 +37,11 @@ for (const outfile of targets) {
     // 关键：EdgeOne 以 stdin 模式打包函数入口，bootstrap 调用 esbuild 为
     // 「字面 export default <表达式>」生成的 stdin_default 变量。
     // 若用别名导出 (export { x as default }) 则不会生成该变量 → 502。
-    // 因此这里用 footer 注入字面 default 导出，确保 stdin_default 一定存在。
+    // 且 bootstrap 对该默认导出调用 .fetch(request, env)，所以它必须是 Hono
+    // 实例（edgeApp）而非裸 (req,res) 函数，否则报 "app.fetch is not a function"。
+    // footer 注入字面 `export default edgeApp`，同时满足上述两点。
     footer: {
-      js: "\nexport default eoHandler;\n",
+      js: "\nexport default edgeApp;\n",
     },
     // npm 依赖保持 external，由 EdgeOne 平台 npm install 提供；
     // 项目内相对路径（../app.js 等）会内联，产物自包含、无跨目录引用。
