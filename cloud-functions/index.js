@@ -1058,8 +1058,157 @@ var getList6 = async (options, noCache) => {
   }
 };
 
-// src/utils/getToken/coolapk.ts
+// src/utils/fetchWithCache.ts
+var fetchJson = async (options) => {
+  const {
+    url,
+    method = "GET",
+    headers: headers2,
+    body,
+    noCache,
+    ttl = 600,
+    responseType = "json",
+    timeout = config.REQUEST_TIMEOUT,
+    resolveHeaders
+  } = options;
+  if (noCache) await delCache(url);
+  else {
+    const cached = await getCache(url);
+    if (cached) {
+      return { fromCache: true, updateTime: cached.updateTime, data: cached.data };
+    }
+  }
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeout);
+    try {
+      logger_default.info(`\u{1F310} [${method}] ${url}`);
+      const dynamicHeaders = resolveHeaders ? await resolveHeaders() : {};
+      const response = await fetch(url, {
+        method,
+        headers: { ...headers2, ...dynamicHeaders },
+        body,
+        signal: controller.signal
+      });
+      if (!response.ok) {
+        throw new Error(`Request failed with status ${response.status}`);
+      }
+      const data = responseType === "text" ? await response.text() : await response.json();
+      const updateTime = (/* @__PURE__ */ new Date()).toISOString();
+      await setCache(url, { data, updateTime }, ttl);
+      logger_default.info(`\u2705 [${response.status}] ${url} request was successful`);
+      return { fromCache: false, updateTime, data };
+    } catch (error) {
+      if (attempt === 2) throw error;
+      logger_default.info(`\u{1F504} retry ${url}`);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  throw new Error(`Request failed: ${url}`);
+};
+
+// src/routes/chongbuluo.ts
+import { load } from "cheerio";
+var handleRoute7 = async (_, noCache) => {
+  let listData;
+  try {
+    listData = await getList7(noCache);
+  } catch {
+    listData = { fromCache: false, updateTime: (/* @__PURE__ */ new Date()).toISOString(), data: [], message: "\u4E0A\u6E38\u6682\u65F6\u4E0D\u53EF\u7528" };
+  }
+  const routeData = {
+    name: "chongbuluo",
+    title: "\u866B\u90E8\u843D",
+    type: "\u70ED\u95E8",
+    link: "https://www.chongbuluo.com/",
+    total: listData.data?.length || 0,
+    ...listData
+  };
+  return routeData;
+};
+var getList7 = async (noCache) => {
+  const baseUrl = "https://www.chongbuluo.com/";
+  const result = await fetchJson({
+    url: `${baseUrl}forum.php?mod=guide&view=hot`,
+    responseType: "text",
+    noCache,
+    ttl: 600,
+    headers: {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
+    }
+  });
+  const $ = load(result.data);
+  const data = [];
+  $(".bmw table tr").each((_, el) => {
+    const title = $(el).find(".common .xst").text().trim();
+    const href = $(el).find(".common a").attr("href");
+    if (!title || !href) return;
+    const url = href.startsWith("http") ? href : `${baseUrl}${href.replace(/^\.\//, "")}`;
+    data.push({ id: url, title, hot: void 0, timestamp: void 0, url, mobileUrl: url });
+  });
+  return { ...result, data };
+};
+
+// src/routes/cls.ts
 import md53 from "md5";
+import { createHash } from "node:crypto";
+var handleRoute8 = async (_, noCache) => {
+  let listData;
+  try {
+    listData = await getList8(noCache);
+  } catch {
+    listData = { fromCache: false, updateTime: (/* @__PURE__ */ new Date()).toISOString(), data: [], message: "\u4E0A\u6E38\u6682\u65F6\u4E0D\u53EF\u7528" };
+  }
+  const routeData = {
+    name: "cls",
+    title: "\u8D22\u8054\u793E",
+    type: "\u70ED\u95E8\u699C",
+    link: "https://www.cls.cn/",
+    total: listData.data?.length || 0,
+    ...listData
+  };
+  return routeData;
+};
+var buildSign = (more = {}) => {
+  const params = new URLSearchParams({
+    appName: "CailianpressWeb",
+    os: "web",
+    sv: "7.7.5",
+    ...Object.fromEntries(Object.entries(more).map(([k, v]) => [k, String(v)]))
+  });
+  params.sort();
+  const sha1 = createHash("sha1").update(params.toString()).digest("hex");
+  params.append("sign", md53(sha1));
+  return params.toString();
+};
+var getList8 = async (noCache) => {
+  const url = `https://www.cls.cn/v2/article/hot/list?${buildSign()}`;
+  const result = await fetchJson({
+    url,
+    noCache,
+    ttl: 600,
+    headers: { Referer: "https://www.cls.cn/" }
+  });
+  const list = result.data?.data || [];
+  return {
+    ...result,
+    data: list.filter((k) => !k.is_ad).map((v) => {
+      const itemUrl = `https://www.cls.cn/detail/${v.id}`;
+      return {
+        id: v.id,
+        title: v.title || v.brief,
+        hot: void 0,
+        timestamp: v.ctime ? v.ctime * 1e3 : void 0,
+        url: itemUrl,
+        mobileUrl: v.shareurl || itemUrl
+      };
+    })
+  };
+};
+
+// src/utils/getToken/coolapk.ts
+import md54 from "md5";
 var getRandomDEVICE_ID = () => {
   const id = [10, 6, 6, 6, 14];
   return id.map((i) => Math.random().toString(36).substring(2, i)).join("-");
@@ -1068,9 +1217,9 @@ var get_app_token = () => {
   const DEVICE_ID = getRandomDEVICE_ID();
   const now = Math.round(Date.now() / 1e3);
   const hex_now = "0x" + now.toString(16);
-  const md5_now = md53(now.toString());
+  const md5_now = md54(now.toString());
   const s = "token://com.coolapk.market/c67ef5943784d09750dcfbb31020f0ab?" + md5_now + "$" + DEVICE_ID + "&com.coolapk.market";
-  const md5_s = md53(Buffer.from(s).toString("base64"));
+  const md5_s = md54(Buffer.from(s).toString("base64"));
   const token = md5_s + DEVICE_ID + hex_now;
   return token;
 };
@@ -1089,8 +1238,13 @@ var genHeaders = () => {
 };
 
 // src/routes/coolapk.ts
-var handleRoute7 = async (_, noCache) => {
-  const listData = await getList7(noCache);
+var handleRoute9 = async (_, noCache) => {
+  let listData;
+  try {
+    listData = await getList9(noCache);
+  } catch {
+    listData = { fromCache: false, updateTime: (/* @__PURE__ */ new Date()).toISOString(), data: [], message: "\u4E0A\u6E38\u6682\u65F6\u4E0D\u53EF\u7528" };
+  }
   const routeData = {
     name: "coolapk",
     title: "\u9177\u5B89",
@@ -1101,9 +1255,9 @@ var handleRoute7 = async (_, noCache) => {
   };
   return routeData;
 };
-var getList7 = async (noCache) => {
+var getList9 = async (noCache) => {
   const url = `https://api.coolapk.com/v6/page/dataList?url=/feed/statList?cacheExpires=300&statType=day&sortField=detailnum&title=\u4ECA\u65E5\u70ED\u95E8&title=\u4ECA\u65E5\u70ED\u95E8&subTitle=&page=1`;
-  const result = await get({
+  const result = await fetchJson({
     url,
     noCache,
     headers: genHeaders()
@@ -1126,8 +1280,8 @@ var getList7 = async (noCache) => {
 };
 
 // src/routes/csdn.ts
-var handleRoute8 = async (_, noCache) => {
-  const listData = await getList8(noCache);
+var handleRoute10 = async (_, noCache) => {
+  const listData = await getList10(noCache);
   const routeData = {
     name: "csdn",
     title: "CSDN",
@@ -1139,7 +1293,7 @@ var handleRoute8 = async (_, noCache) => {
   };
   return routeData;
 };
-var getList8 = async (noCache) => {
+var getList10 = async (noCache) => {
   const url = "https://blog.csdn.net/phoenix/web/blog/hot-rank?page=0&pageSize=30";
   const result = await get({ url, noCache });
   const list = result.data.data;
@@ -1160,8 +1314,8 @@ var getList8 = async (noCache) => {
 };
 
 // src/routes/dgtle.ts
-var handleRoute9 = async (_, noCache) => {
-  const listData = await getList9(noCache);
+var handleRoute11 = async (_, noCache) => {
+  const listData = await getList11(noCache);
   const routeData = {
     name: "dgtle",
     title: "\u6570\u5B57\u5C3E\u5DF4",
@@ -1173,7 +1327,7 @@ var handleRoute9 = async (_, noCache) => {
   };
   return routeData;
 };
-var getList9 = async (noCache) => {
+var getList11 = async (noCache) => {
   const url = `https://opser.api.dgtle.com/v2/news/index`;
   const result = await get({ url, noCache });
   const list = result.data.items;
@@ -1194,9 +1348,9 @@ var getList9 = async (noCache) => {
 };
 
 // src/routes/douban-group.ts
-import { load } from "cheerio";
-var handleRoute10 = async (_, noCache) => {
-  const listData = await getList10(noCache);
+import { load as load2 } from "cheerio";
+var handleRoute12 = async (_, noCache) => {
+  const listData = await getList12(noCache);
   const routeData = {
     name: "douban-group",
     title: "\u8C46\u74E3\u8BA8\u8BBA",
@@ -1217,10 +1371,10 @@ var getNumbers = (text) => {
     return 1e8;
   }
 };
-var getList10 = async (noCache) => {
+var getList12 = async (noCache) => {
   const url = `https://www.douban.com/group/explore`;
   const result = await get({ url, noCache });
-  const $ = load(result.data);
+  const $ = load2(result.data);
   const listDom = $(".article .channel-item");
   const listData = listDom.toArray().map((item) => {
     const dom = $(item);
@@ -1243,9 +1397,9 @@ var getList10 = async (noCache) => {
 };
 
 // src/routes/douban-movie.ts
-import { load as load2 } from "cheerio";
-var handleRoute11 = async (_, noCache) => {
-  const listData = await getList11(noCache);
+import { load as load3 } from "cheerio";
+var handleRoute13 = async (_, noCache) => {
+  const listData = await getList13(noCache);
   const routeData = {
     name: "douban-movie",
     title: "\u8C46\u74E3\u7535\u5F71",
@@ -1266,7 +1420,7 @@ var getNumbers2 = (text) => {
     return 0;
   }
 };
-var getList11 = async (noCache) => {
+var getList13 = async (noCache) => {
   const url = `https://movie.douban.com/chart/`;
   const result = await get({
     url,
@@ -1275,7 +1429,7 @@ var getList11 = async (noCache) => {
       "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.0 Mobile/15E148 Safari/604.1"
     }
   });
-  const $ = load2(result.data);
+  const $ = load3(result.data);
   const listDom = $(".article tr.item");
   const listData = listDom.toArray().map((item) => {
     const dom = $(item);
@@ -1300,8 +1454,8 @@ var getList11 = async (noCache) => {
 };
 
 // src/routes/douyin.ts
-var handleRoute12 = async (_, noCache) => {
-  const listData = await getList12(noCache);
+var handleRoute14 = async (_, noCache) => {
+  const listData = await getList14(noCache);
   const routeData = {
     name: "douyin",
     title: "\u6296\u97F3",
@@ -1326,7 +1480,7 @@ var getDyCookies = async () => {
     return void 0;
   }
 };
-var getList12 = async (noCache) => {
+var getList14 = async (noCache) => {
   const url = "https://www.douyin.com/aweme/v1/web/hot/search/list/?device_platform=webapp&aid=6383&channel=channel_pc_web&detail_list=1";
   const cookie = await getDyCookies();
   const result = await get({
@@ -1360,8 +1514,8 @@ var mappings = {
   EPI_DEPTH: "\u6DF1\u5EA6(\u5343\u7C73)",
   SAVE_TIME: "\u5F55\u5165\u65F6\u95F4"
 };
-var handleRoute13 = async (_, noCache) => {
-  const listData = await getList13(noCache);
+var handleRoute15 = async (_, noCache) => {
+  const listData = await getList15(noCache);
   const routeData = {
     name: "earthquake",
     title: "\u4E2D\u56FD\u5730\u9707\u53F0",
@@ -1372,7 +1526,7 @@ var handleRoute13 = async (_, noCache) => {
   };
   return routeData;
 };
-var getList13 = async (noCache) => {
+var getList15 = async (noCache) => {
   const url = `https://news.ceic.ac.cn/speedsearch.html`;
   const result = await get({ url, noCache });
   const regex = /const newdata = (\[.*?\]);/s;
@@ -1401,10 +1555,50 @@ var getList13 = async (noCache) => {
   };
 };
 
+// src/routes/freebuf.ts
+var handleRoute16 = async (_, noCache) => {
+  const listData = await getList16(noCache);
+  const routeData = {
+    name: "freebuf",
+    title: "Freebuf",
+    type: "\u5B89\u5168\u8D44\u8BAF",
+    description: "\u7F51\u7EDC\u5B89\u5168\u884C\u4E1A\u8D44\u8BAF",
+    link: "https://www.freebuf.com",
+    total: listData.data?.length || 0,
+    ...listData
+  };
+  return routeData;
+};
+var getList16 = async (noCache) => {
+  const result = await fetchJson({
+    url: "https://www.freebuf.com/feed",
+    responseType: "text",
+    noCache,
+    ttl: 600
+  });
+  const items = await parseRSS(result.data);
+  return {
+    ...result,
+    data: items.map((item, index) => {
+      const url = item.link || "https://www.freebuf.com";
+      const timestamp = item.pubDate ? new Date(item.pubDate).getTime() : NaN;
+      return {
+        id: item.guid || item.link || `freebuf-${index}`,
+        title: item.title || "",
+        desc: item.contentSnippet || item.content,
+        hot: void 0,
+        timestamp: Number.isNaN(timestamp) ? void 0 : timestamp,
+        url,
+        mobileUrl: url
+      };
+    })
+  };
+};
+
 // src/routes/gameres.ts
-import { load as load3 } from "cheerio";
-var handleRoute14 = async (_, noCache) => {
-  const listData = await getList14(noCache);
+import { load as load4 } from "cheerio";
+var handleRoute17 = async (_, noCache) => {
+  const listData = await getList17(noCache);
   const routeData = {
     name: "gameres",
     title: "GameRes \u6E38\u8D44\u7F51",
@@ -1416,10 +1610,10 @@ var handleRoute14 = async (_, noCache) => {
   };
   return routeData;
 };
-var getList14 = async (noCache) => {
+var getList17 = async (noCache) => {
   const url = `https://www.gameres.com`;
   const result = await get({ url, noCache });
-  const $ = load3(result.data);
+  const $ = load4(result.data);
   const container = $('div[data-news-pane-id="100000"]');
   const listDom = container.find("article.feed-item");
   const listData = Array.from(listDom).map((el) => {
@@ -1451,8 +1645,8 @@ var getList14 = async (noCache) => {
 };
 
 // src/routes/geekpark.ts
-var handleRoute15 = async (_, noCache) => {
-  const listData = await getList15(noCache);
+var handleRoute18 = async (_, noCache) => {
+  const listData = await getList18(noCache);
   const routeData = {
     name: "geekpark",
     title: "\u6781\u5BA2\u516C\u56ED",
@@ -1464,7 +1658,7 @@ var handleRoute15 = async (_, noCache) => {
   };
   return routeData;
 };
-var getList15 = async (noCache) => {
+var getList18 = async (noCache) => {
   const url = `https://mainssl.geekpark.net/api/v2`;
   const result = await get({ url, noCache });
   const list = result.data.homepage_posts;
@@ -1488,9 +1682,9 @@ var getList15 = async (noCache) => {
 };
 
 // src/routes/genshin.ts
-var handleRoute16 = async (c, noCache) => {
+var handleRoute19 = async (c, noCache) => {
   const type = c.req.query("type") || "1";
-  const listData = await getList16({ type }, noCache);
+  const listData = await getList19({ type }, noCache);
   const routeData = {
     name: "genshin",
     title: "\u539F\u795E",
@@ -1511,7 +1705,7 @@ var handleRoute16 = async (c, noCache) => {
   };
   return routeData;
 };
-var getList16 = async (options, noCache) => {
+var getList19 = async (options, noCache) => {
   const { type } = options;
   const url = `https://bbs-api-static.miyoushe.com/painter/wapi/getNewsList?client_type=4&gids=2&last_id=&page_size=20&type=${type}`;
   const result = await get({ url, noCache });
@@ -1546,7 +1740,7 @@ var typeMap6 = {
 function isTrendingType(value) {
   return ["daily", "weekly", "monthly"].includes(value);
 }
-var handleRoute17 = async (c) => {
+var handleRoute20 = async (c) => {
   const typeParam = c.req.query("type") || "daily";
   const type = isTrendingType(typeParam) ? typeParam : "daily";
   const listData = await getTrendingRepos(type);
@@ -1661,8 +1855,8 @@ async function getTrendingRepos(type = "daily", ttl = 60 * 60 * 24) {
 }
 
 // src/routes/guokr.ts
-var handleRoute18 = async (_, noCache) => {
-  const listData = await getList17(noCache);
+var handleRoute21 = async (_, noCache) => {
+  const listData = await getList20(noCache);
   const routeData = {
     name: "guokr",
     title: "\u679C\u58F3",
@@ -1674,7 +1868,7 @@ var handleRoute18 = async (_, noCache) => {
   };
   return routeData;
 };
-var getList17 = async (noCache) => {
+var getList20 = async (noCache) => {
   const url = `https://www.guokr.com/beta/proxy/science_api/articles?limit=30`;
   const result = await get({
     url,
@@ -1701,9 +1895,13 @@ var getList17 = async (noCache) => {
 };
 
 // src/routes/hackernews.ts
-import { load as load5 } from "cheerio";
-var handleRoute19 = async (_, noCache) => {
-  const listData = await getList18(noCache);
+var handleRoute22 = async (_, noCache) => {
+  let listData;
+  try {
+    listData = await getList21(noCache);
+  } catch {
+    listData = { fromCache: false, updateTime: (/* @__PURE__ */ new Date()).toISOString(), data: [], message: "\u4E0A\u6E38\u6682\u65F6\u4E0D\u53EF\u7528" };
+  }
   const routeData = {
     name: "hackernews",
     title: "Hacker News",
@@ -1715,49 +1913,44 @@ var handleRoute19 = async (_, noCache) => {
   };
   return routeData;
 };
-var getList18 = async (noCache) => {
-  const baseUrl = "https://news.ycombinator.com";
-  const result = await get({
-    url: baseUrl,
+var API = "https://hacker-news.firebaseio.com/v0";
+var getList21 = async (noCache) => {
+  const idsResult = await fetchJson({
+    url: `${API}/topstories.json`,
     noCache,
-    headers: {
-      userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36"
-    }
+    ttl: 600
   });
-  try {
-    const $ = load5(result.data);
-    const stories = [];
-    $(".athing").each((_, el) => {
-      const item = $(el);
-      const id = item.attr("id") || "";
-      const title = item.find(".titleline a").first().text().trim();
-      const url = item.find(".titleline a").first().attr("href");
-      const scoreText = $(`#score_${id}`).text().match(/\d+/)?.[0];
-      const hot = scoreText ? parseInt(scoreText, 10) : void 0;
-      if (id && title) {
-        stories.push({
-          id,
-          title,
-          hot,
-          timestamp: void 0,
-          url: url || `${baseUrl}/item?id=${id}`,
-          mobileUrl: url || `${baseUrl}/item?id=${id}`
-        });
-      }
+  const ids = (idsResult.data || []).slice(0, 30);
+  const items = await Promise.all(
+    ids.map(
+      (id) => fetchJson({
+        url: `${API}/item/${id}.json`,
+        noCache: false,
+        ttl: 3600
+      }).catch(() => ({ fromCache: false, updateTime: "", data: null }))
+    )
+  );
+  const data = [];
+  for (const res of items) {
+    const v = res.data;
+    if (!v?.title) continue;
+    const itemUrl = v.url || `https://news.ycombinator.com/item?id=${v.id}`;
+    data.push({
+      id: v.id,
+      title: v.title,
+      hot: v.score,
+      timestamp: v.time ? v.time * 1e3 : void 0,
+      url: itemUrl,
+      mobileUrl: itemUrl
     });
-    return {
-      ...result,
-      data: stories
-    };
-  } catch (error) {
-    throw new Error(`Failed to parse HackerNews HTML: ${error}`);
   }
+  return { ...idsResult, data };
 };
 
 // src/routes/hellogithub.ts
-var handleRoute20 = async (c, noCache) => {
+var handleRoute23 = async (c, noCache) => {
   const sort = c.req.query("sort") || "featured";
-  const listData = await getList19({ sort }, noCache);
+  const listData = await getList22({ sort }, noCache);
   const routeData = {
     name: "hellogithub",
     title: "HelloGitHub",
@@ -1778,7 +1971,7 @@ var handleRoute20 = async (c, noCache) => {
   };
   return routeData;
 };
-var getList19 = async (options, noCache) => {
+var getList22 = async (options, noCache) => {
   const { sort } = options;
   const url = `https://abroad.hellogithub.com/v1/?sort_by=${sort}&tid=&page=1`;
   const result = await get({ url, noCache });
@@ -1800,10 +1993,10 @@ var getList19 = async (options, noCache) => {
 
 // src/routes/history.ts
 import { load as load6 } from "cheerio";
-var handleRoute21 = async (c, noCache) => {
+var handleRoute24 = async (c, noCache) => {
   const day = c.req.query("day") || getCurrentDateTime(true).day;
   const month = c.req.query("month") || getCurrentDateTime(true).month;
-  const listData = await getList20({ month, day }, noCache);
+  const listData = await getList23({ month, day }, noCache);
   const routeData = {
     name: "history",
     title: "\u5386\u53F2\u4E0A\u7684\u4ECA\u5929",
@@ -1818,7 +2011,7 @@ var handleRoute21 = async (c, noCache) => {
   };
   return routeData;
 };
-var getList20 = async (options, noCache) => {
+var getList23 = async (options, noCache) => {
   const { month, day } = options;
   const monthStr = month?.toString().padStart(2, "0");
   const dayStr = day?.toString().padStart(2, "0");
@@ -1848,9 +2041,9 @@ var getList20 = async (options, noCache) => {
 };
 
 // src/routes/honkai.ts
-var handleRoute22 = async (c, noCache) => {
+var handleRoute25 = async (c, noCache) => {
   const type = c.req.query("type") || "1";
-  const listData = await getList21({ type }, noCache);
+  const listData = await getList24({ type }, noCache);
   const routeData = {
     name: "honkai",
     title: "\u5D29\u574F3",
@@ -1871,7 +2064,7 @@ var handleRoute22 = async (c, noCache) => {
   };
   return routeData;
 };
-var getList21 = async (options, noCache) => {
+var getList24 = async (options, noCache) => {
   const { type } = options;
   const url = `https://bbs-api-static.miyoushe.com/painter/wapi/getNewsList?client_type=4&gids=1&last_id=&page_size=20&type=${type}`;
   const result = await get({ url, noCache });
@@ -1902,9 +2095,9 @@ var typeMap7 = {
   new: "\u6700\u65B0\u56DE\u590D",
   newthread: "\u6700\u65B0\u53D1\u8868"
 };
-var handleRoute23 = async (c, noCache) => {
+var handleRoute26 = async (c, noCache) => {
   const type = c.req.query("type") || "hot";
-  const listData = await getList22({ type }, noCache);
+  const listData = await getList25({ type }, noCache);
   const routeData = {
     name: "hostloc",
     title: "\u5168\u7403\u4E3B\u673A\u4EA4\u6D41",
@@ -1921,7 +2114,7 @@ var handleRoute23 = async (c, noCache) => {
   };
   return routeData;
 };
-var getList22 = async (options, noCache) => {
+var getList25 = async (options, noCache) => {
   const { type } = options;
   const url = `https://hostloc.com/forum.php?mod=guide&view=${type}&rss=1`;
   const result = await get({
@@ -1948,9 +2141,14 @@ var getList22 = async (options, noCache) => {
 };
 
 // src/routes/hupu.ts
-var handleRoute24 = async (c, noCache) => {
+var handleRoute27 = async (c, noCache) => {
   const type = c.req.query("type") || "1";
-  const listData = await getList23({ type }, noCache);
+  let listData;
+  try {
+    listData = await getList26({ type }, noCache);
+  } catch {
+    listData = { fromCache: false, updateTime: (/* @__PURE__ */ new Date()).toISOString(), data: [], message: "\u4E0A\u6E38\u6682\u65F6\u4E0D\u53EF\u7528" };
+  }
   const routeData = {
     name: "hupu",
     title: "\u864E\u6251",
@@ -1973,10 +2171,10 @@ var handleRoute24 = async (c, noCache) => {
   };
   return routeData;
 };
-var getList23 = async (options, noCache) => {
+var getList26 = async (options, noCache) => {
   const { type } = options;
   const url = `https://m.hupu.com/api/v2/bbs/topicThreads?topicId=${type}&page=1`;
-  const result = await get({ url, noCache });
+  const result = await fetchJson({ url, noCache });
   const list = result.data.data.topicThreads;
   return {
     ...result,
@@ -1994,8 +2192,8 @@ var getList23 = async (options, noCache) => {
 
 // src/routes/huxiu.ts
 import axios2 from "axios";
-var handleRoute25 = async (_, noCache) => {
-  const listData = await getList24(noCache);
+var handleRoute28 = async (_, noCache) => {
+  const listData = await getList27(noCache);
   const routeData = {
     name: "huxiu",
     title: "\u864E\u55C5",
@@ -2006,7 +2204,7 @@ var handleRoute25 = async (_, noCache) => {
   };
   return routeData;
 };
-var getList24 = async (noCache) => {
+var getList27 = async (noCache) => {
   const url = `https://moment-api.huxiu.com/web-v3/moment/feed?platform=www`;
   const res = await axios2.get(url, {
     headers: {
@@ -2040,8 +2238,8 @@ var getList24 = async (noCache) => {
 };
 
 // src/routes/ifanr.ts
-var handleRoute26 = async (_, noCache) => {
-  const listData = await getList25(noCache);
+var handleRoute29 = async (_, noCache) => {
+  const listData = await getList28(noCache);
   const routeData = {
     name: "ifanr",
     title: "\u7231\u8303\u513F",
@@ -2053,7 +2251,7 @@ var handleRoute26 = async (_, noCache) => {
   };
   return routeData;
 };
-var getList25 = async (noCache) => {
+var getList28 = async (noCache) => {
   const url = "https://sso.ifanr.com/api/v5/wp/buzz/?limit=20&offset=0";
   const result = await get({ url, noCache });
   const list = result.data.objects;
@@ -2071,10 +2269,99 @@ var getList25 = async (noCache) => {
   };
 };
 
+// src/routes/ifeng.ts
+var handleRoute30 = async (_, noCache) => {
+  let listData;
+  try {
+    listData = await getList29(noCache);
+  } catch {
+    listData = { fromCache: false, updateTime: (/* @__PURE__ */ new Date()).toISOString(), data: [], message: "\u4E0A\u6E38\u6682\u65F6\u4E0D\u53EF\u7528" };
+  }
+  const routeData = {
+    name: "ifeng",
+    title: "\u51E4\u51F0\u7F51",
+    type: "\u70ED\u699C",
+    link: "https://www.ifeng.com/",
+    total: listData.data?.length || 0,
+    ...listData
+  };
+  return routeData;
+};
+var getList29 = async (noCache) => {
+  const result = await fetchJson({
+    url: "https://www.ifeng.com/",
+    responseType: "text",
+    noCache,
+    ttl: 600
+  });
+  const match = /var\s+allData\s*=\s*(\{[\s\S]*?\});/.exec(result.data);
+  let rawNews = [];
+  try {
+    if (match) rawNews = JSON.parse(match[1]).hotNews1 || [];
+  } catch {
+    rawNews = [];
+  }
+  return {
+    ...result,
+    data: rawNews.map((v, index) => {
+      const url = v.url || "https://www.ifeng.com/";
+      const timestamp = v.newsTime ? Date.parse(v.newsTime) : NaN;
+      return {
+        id: v.url || `ifeng-${index}`,
+        title: v.title || "",
+        hot: void 0,
+        timestamp: Number.isNaN(timestamp) ? void 0 : timestamp,
+        url,
+        mobileUrl: url
+      };
+    })
+  };
+};
+
+// src/routes/iqiyi.ts
+import dayjs2 from "dayjs";
+var handleRoute31 = async (_, noCache) => {
+  const listData = await getList30(noCache);
+  const routeData = {
+    name: "iqiyi",
+    title: "\u7231\u5947\u827A",
+    type: "\u70ED\u64AD\u699C",
+    description: "\u70ED\u64AD\u5267\u96C6\u4E0E\u7EFC\u827A",
+    link: "https://www.iqiyi.com",
+    total: listData.data?.length || 0,
+    ...listData
+  };
+  return routeData;
+};
+var getList30 = async (noCache) => {
+  const result = await fetchJson({
+    url: "https://mesh.if.iqiyi.com/portal/lw/v7/channel/card/videoTab?channelName=recommend&data_source=v7_rec_sec_hot_rank_list&tempId=85&count=30&block_id=hot_ranklist&device=14a4b5ba98e790dce6dc07482447cf48&from=webapp",
+    headers: { Referer: "https://www.iqiyi.com" },
+    noCache,
+    ttl: 600
+  });
+  const list = result.data?.items?.[0]?.video?.[0]?.data || [];
+  return {
+    ...result,
+    data: list.map((v, index) => {
+      const showDate = v.showDate;
+      return {
+        id: v.entity_id || `iqiyi-${index}`,
+        title: v.title || "",
+        desc: v.desc || v.description,
+        hot: void 0,
+        timestamp: showDate ? getTime(showDate) || dayjs2(showDate).valueOf() : void 0,
+        url: v.page_url || "https://www.iqiyi.com",
+        mobileUrl: v.page_url || "https://www.iqiyi.com"
+      };
+    })
+  };
+};
+
 // src/routes/ithome-xijiayi.ts
 import { load as load7 } from "cheerio";
-var handleRoute27 = async (_, noCache) => {
-  const listData = await getList26(noCache);
+var handleRoute32 = async (_, noCache) => {
+  const listData = await getList31(noCache);
   const routeData = {
     name: "ithome-xijiayi",
     title: "IT\u4E4B\u5BB6\u300C\u559C\u52A0\u4E00\u300D",
@@ -2093,7 +2380,7 @@ var replaceLink = (url, getId = false) => {
   }
   return url;
 };
-var getList26 = async (noCache) => {
+var getList31 = async (noCache) => {
   const url = `https://www.ithome.com/zt/xijiayi`;
   const result = await get({ url, noCache });
   const $ = load7(result.data);
@@ -2123,8 +2410,8 @@ var getList26 = async (noCache) => {
 
 // src/routes/ithome.ts
 import { load as load8 } from "cheerio";
-var handleRoute28 = async (_, noCache) => {
-  const listData = await getList27(noCache);
+var handleRoute33 = async (_, noCache) => {
+  const listData = await getList32(noCache);
   const routeData = {
     name: "ithome",
     title: "IT\u4E4B\u5BB6",
@@ -2143,7 +2430,7 @@ var replaceLink2 = (url, getId = false) => {
   }
   return url;
 };
-var getList27 = async (noCache) => {
+var getList32 = async (noCache) => {
   const url = `https://m.ithome.com/rankm/`;
   const result = await get({ url, noCache });
   const $ = load8(result.data);
@@ -2169,8 +2456,8 @@ var getList27 = async (noCache) => {
 
 // src/routes/jianshu.ts
 import { load as load9 } from "cheerio";
-var handleRoute29 = async (_, noCache) => {
-  const listData = await getList28(noCache);
+var handleRoute34 = async (_, noCache) => {
+  const listData = await getList33(noCache);
   const routeData = {
     name: "jianshu",
     title: "\u7B80\u4E66",
@@ -2187,7 +2474,7 @@ var getID = (url) => {
   const match = url.match(/([^/]+)$/);
   return match ? match[1] : "undefined";
 };
-var getList28 = async (noCache) => {
+var getList33 = async (noCache) => {
   const url = `https://www.jianshu.com/`;
   const result = await get({
     url,
@@ -2250,9 +2537,9 @@ var getCategory = async () => {
   });
   return typeObj;
 };
-var handleRoute30 = async (c, noCache) => {
+var handleRoute35 = async (c, noCache) => {
   const type = c.req.query("type") || 1;
-  const listData = await getList29(noCache, type);
+  const listData = await getList34(noCache, type);
   const typeMaps = await getCategory();
   const routeData = {
     name: "juejin",
@@ -2270,7 +2557,7 @@ var handleRoute30 = async (c, noCache) => {
   };
   return routeData;
 };
-var getList29 = async (noCache, type = 1) => {
+var getList34 = async (noCache, type = 1) => {
   const url = `https://api.juejin.cn/content_api/v1/content/article_rank?category_id=${type}&type=hot`;
   const result = await get({ url, noCache, headers });
   const list = result.data.data;
@@ -2308,8 +2595,13 @@ var parseChineseNumber = (chineseNumber) => {
 // src/routes/kuaishou.ts
 import UserAgent from "user-agents";
 var APOLLO_STATE_PREFIX = "window.__APOLLO_STATE__=";
-var handleRoute31 = async (_, noCache) => {
-  const listData = await getList30(noCache);
+var handleRoute36 = async (_, noCache) => {
+  let listData;
+  try {
+    listData = await getList35(noCache);
+  } catch {
+    listData = { fromCache: false, updateTime: (/* @__PURE__ */ new Date()).toISOString(), data: [], message: "\u4E0A\u6E38\u6682\u65F6\u4E0D\u53EF\u7528" };
+  }
   const routeData = {
     name: "kuaishou",
     title: "\u5FEB\u624B",
@@ -2321,13 +2613,14 @@ var handleRoute31 = async (_, noCache) => {
   };
   return routeData;
 };
-var getList30 = async (noCache) => {
+var getList35 = async (noCache) => {
   const url = `https://www.kuaishou.com/?isHome=1`;
   const userAgent = new UserAgent({
     deviceCategory: "desktop"
   });
-  const result = await get({
+  const result = await fetchJson({
     url,
+    responseType: "text",
     noCache,
     headers: {
       "User-Agent": userAgent.toString()
@@ -2380,8 +2673,8 @@ var getList30 = async (noCache) => {
 };
 
 // src/routes/linuxdo.ts
-var handleRoute32 = async (_, noCache) => {
-  const listData = await getList31(noCache);
+var handleRoute37 = async (_, noCache) => {
+  const listData = await getList36(noCache);
   const routeData = {
     name: "linuxdo",
     title: "Linux.do",
@@ -2393,7 +2686,7 @@ var handleRoute32 = async (_, noCache) => {
   };
   return routeData;
 };
-var getList31 = async (noCache) => {
+var getList36 = async (noCache) => {
   const url = "https://linux.do/top.rss?period=weekly";
   const result = await get({
     url,
@@ -2424,8 +2717,8 @@ var getList31 = async (noCache) => {
 };
 
 // src/routes/lol.ts
-var handleRoute33 = async (_, noCache) => {
-  const listData = await getList32(noCache);
+var handleRoute38 = async (_, noCache) => {
+  const listData = await getList37(noCache);
   const routeData = {
     name: "lol",
     title: "\u82F1\u96C4\u8054\u76DF",
@@ -2436,7 +2729,7 @@ var handleRoute33 = async (_, noCache) => {
   };
   return routeData;
 };
-var getList32 = async (noCache) => {
+var getList37 = async (noCache) => {
   const url = "https://apps.game.qq.com/cmc/zmMcnTargetContentList?r0=json&page=1&num=30&target=24&source=web_pc";
   const result = await get({ url, noCache });
   const list = result.data.data.result;
@@ -2471,10 +2764,10 @@ var typeMap8 = {
   "2": "\u6D3B\u52A8",
   "3": "\u8D44\u8BAF"
 };
-var handleRoute34 = async (c, noCache) => {
+var handleRoute39 = async (c, noCache) => {
   const game = c.req.query("game") || "1";
   const type = c.req.query("type") || "1";
-  const listData = await getList33({ game, type }, noCache);
+  const listData = await getList38({ game, type }, noCache);
   const routeData = {
     name: "miyoushe",
     title: `\u7C73\u6E38\u793E \xB7 ${gameMap[game]}`,
@@ -2495,7 +2788,7 @@ var handleRoute34 = async (c, noCache) => {
   };
   return routeData;
 };
-var getList33 = async (options, noCache) => {
+var getList38 = async (options, noCache) => {
   const { game, type } = options;
   const url = `https://bbs-api-static.miyoushe.com/painter/wapi/getNewsList?client_type=4&gids=${game}&last_id=&page_size=30&type=${type}`;
   const result = await get({ url, noCache });
@@ -2520,8 +2813,8 @@ var getList33 = async (options, noCache) => {
 };
 
 // src/routes/netease-news.ts
-var handleRoute35 = async (_, noCache) => {
-  const listData = await getList34(noCache);
+var handleRoute40 = async (_, noCache) => {
+  const listData = await getList39(noCache);
   const routeData = {
     name: "netease-news",
     title: "\u7F51\u6613\u65B0\u95FB",
@@ -2532,7 +2825,7 @@ var handleRoute35 = async (_, noCache) => {
   };
   return routeData;
 };
-var getList34 = async (noCache) => {
+var getList39 = async (noCache) => {
   const url = `https://m.163.com/fe/api/hot/news/flow`;
   const result = await get({ url, noCache });
   const list = result.data.data.list;
@@ -2552,8 +2845,8 @@ var getList34 = async (noCache) => {
 };
 
 // src/routes/newsmth.ts
-var handleRoute36 = async (_, noCache) => {
-  const listData = await getList35(noCache);
+var handleRoute41 = async (_, noCache) => {
+  const listData = await getList40(noCache);
   const routeData = {
     name: "newsmth",
     title: "\u6C34\u6728\u793E\u533A",
@@ -2565,7 +2858,7 @@ var handleRoute36 = async (_, noCache) => {
   };
   return routeData;
 };
-var getList35 = async (noCache) => {
+var getList40 = async (noCache) => {
   const url = `https://wap.newsmth.net/wap/api/hot/global`;
   const result = await get({ url, noCache });
   const list = result.data.data.topics;
@@ -2589,78 +2882,9 @@ var getList35 = async (noCache) => {
   };
 };
 
-// src/routes/ngabbs.ts
-var handleRoute37 = async (_, noCache) => {
-  const listData = await getList36(noCache);
-  const routeData = {
-    name: "ngabbs",
-    title: "NGA",
-    type: "\u8BBA\u575B\u70ED\u5E16",
-    description: "\u7CBE\u82F1\u73A9\u5BB6\u4FF1\u4E50\u90E8",
-    link: "https://ngabbs.com/",
-    total: listData.data?.length || 0,
-    ...listData
-  };
-  return routeData;
-};
-var REQUEST_URL = "https://ngabbs.com/nuke.php?__lib=load_topic&__act=load_topic_reply_ladder2&opt=1&all=1";
-var fetchNga = async (noCache) => {
-  if (noCache) await delCache(REQUEST_URL);
-  else {
-    const cached = await getCache(REQUEST_URL);
-    if (cached) {
-      return { fromCache: true, updateTime: cached.updateTime, data: cached.data };
-    }
-  }
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), config.REQUEST_TIMEOUT);
-  let response;
-  try {
-    response = await fetch(REQUEST_URL, {
-      method: "POST",
-      headers: {
-        Accept: "*/*",
-        Referer: "https://ngabbs.com/",
-        "Content-Type": "application/x-www-form-urlencoded",
-        "User-Agent": "Apifox/1.0.0 (https://apifox.com)",
-        "X-User-Agent": "NGA_skull/7.3.1(iPhone13,2;iOS 17.2.1)"
-      },
-      body: "__output=14",
-      signal: controller.signal
-    });
-  } finally {
-    clearTimeout(timeout);
-  }
-  if (!response.ok) {
-    throw new Error(`NGA request failed with status ${response.status}`);
-  }
-  const data = await response.json();
-  const updateTime = (/* @__PURE__ */ new Date()).toISOString();
-  if (!noCache) await setCache(REQUEST_URL, { data, updateTime });
-  logger_default.info(`\u2705 [${response.status}] NGA request was successful`);
-  return { fromCache: false, updateTime, data };
-};
-var getList36 = async (noCache) => {
-  const result = await fetchNga(noCache);
-  const raw = result.data?.result?.[0];
-  const list = Array.isArray(raw) ? raw : [];
-  return {
-    ...result,
-    data: list.map((v) => ({
-      id: v.tid,
-      title: v.subject,
-      author: v.author,
-      hot: v.replies,
-      timestamp: getTime(v.postdate),
-      url: `https://bbs.nga.cn${v.tpcurl}`,
-      mobileUrl: `https://bbs.nga.cn${v.tpcurl}`
-    }))
-  };
-};
-
 // src/routes/nodeseek.ts
-var handleRoute38 = async (_, noCache) => {
-  const listData = await getList37(noCache);
+var handleRoute42 = async (_, noCache) => {
+  const listData = await getList41(noCache);
   const routeData = {
     name: "nodeseek",
     title: "NodeSeek",
@@ -2679,7 +2903,7 @@ var handleRoute38 = async (_, noCache) => {
   };
   return routeData;
 };
-var getList37 = async (noCache) => {
+var getList41 = async (noCache) => {
   const url = `https://rss.nodeseek.com/`;
   const result = await get({ url, noCache });
   const list = await parseRSS(result.data);
@@ -2698,14 +2922,54 @@ var getList37 = async (noCache) => {
   };
 };
 
+// src/routes/nowcoder.ts
+var handleRoute43 = async (_, noCache) => {
+  let listData;
+  try {
+    listData = await getList42(noCache);
+  } catch {
+    listData = { fromCache: false, updateTime: (/* @__PURE__ */ new Date()).toISOString(), data: [], message: "\u4E0A\u6E38\u6682\u65F6\u4E0D\u53EF\u7528" };
+  }
+  const routeData = {
+    name: "nowcoder",
+    title: "\u725B\u5BA2",
+    type: "\u70ED\u641C\u699C",
+    link: "https://www.nowcoder.com/",
+    total: listData.data?.length || 0,
+    ...listData
+  };
+  return routeData;
+};
+var getList42 = async (noCache) => {
+  const url = `https://gw-c.nowcoder.com/api/sparta/hot-search/top-hot-pc?size=20&_=${Date.now()}&t=`;
+  const result = await fetchJson({ url, noCache, ttl: 600 });
+  const list = result.data?.data?.result || [];
+  return {
+    ...result,
+    data: list.map((v) => {
+      let itemUrl = "https://www.nowcoder.com/";
+      if (v.type === 74) itemUrl = `https://www.nowcoder.com/feed/main/detail/${v.uuid}`;
+      else if (v.type === 0) itemUrl = `https://www.nowcoder.com/discuss/${v.id}`;
+      return {
+        id: v.id || v.uuid,
+        title: v.title,
+        hot: void 0,
+        timestamp: void 0,
+        url: itemUrl,
+        mobileUrl: itemUrl
+      };
+    })
+  };
+};
+
 // src/routes/nytimes.ts
 var areaMap = {
   china: "\u4E2D\u6587\u7F51",
   global: "\u5168\u7403\u7248"
 };
-var handleRoute39 = async (c, noCache) => {
+var handleRoute44 = async (c, noCache) => {
   const area = c.req.query("type") || "china";
-  const listData = await getList38({ area }, noCache);
+  const listData = await getList43({ area }, noCache);
   const routeData = {
     name: "nytimes",
     title: "\u7EBD\u7EA6\u65F6\u62A5",
@@ -2722,7 +2986,7 @@ var handleRoute39 = async (c, noCache) => {
   };
   return routeData;
 };
-var getList38 = async (options, noCache) => {
+var getList43 = async (options, noCache) => {
   const { area } = options;
   const url = area === "china" ? "https://cn.nytimes.com/rss/" : "https://rss.nytimes.com/services/xml/rss/nyt/World.xml";
   const result = await get({
@@ -2750,8 +3014,13 @@ var getList38 = async (options, noCache) => {
 
 // src/routes/producthunt.ts
 import { load as load10 } from "cheerio";
-var handleRoute40 = async (_, noCache) => {
-  const listData = await getList39(noCache);
+var handleRoute45 = async (_, noCache) => {
+  let listData;
+  try {
+    listData = await getList44(noCache);
+  } catch {
+    listData = { fromCache: false, updateTime: (/* @__PURE__ */ new Date()).toISOString(), data: [], message: "\u4E0A\u6E38\u6682\u65F6\u4E0D\u53EF\u7528" };
+  }
   const routeData = {
     name: "producthunt",
     title: "Product Hunt",
@@ -2763,13 +3032,14 @@ var handleRoute40 = async (_, noCache) => {
   };
   return routeData;
 };
-var getList39 = async (noCache) => {
+var getList44 = async (noCache) => {
   const baseUrl = "https://www.producthunt.com";
-  const result = await get({
+  const result = await fetchJson({
     url: baseUrl,
+    responseType: "text",
     noCache,
     headers: {
-      userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36"
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
     }
   });
   try {
@@ -2802,8 +3072,8 @@ var getList39 = async (noCache) => {
 };
 
 // src/routes/qq-news.ts
-var handleRoute41 = async (_, noCache) => {
-  const listData = await getList40(noCache);
+var handleRoute46 = async (_, noCache) => {
+  const listData = await getList45(noCache);
   const routeData = {
     name: "qq-news",
     title: "\u817E\u8BAF\u65B0\u95FB",
@@ -2814,7 +3084,7 @@ var handleRoute41 = async (_, noCache) => {
   };
   return routeData;
 };
-var getList40 = async (noCache) => {
+var getList45 = async (noCache) => {
   const url = `https://r.inews.qq.com/gw/event/hot_ranking_list?page_size=50`;
   const result = await get({ url, noCache });
   const list = result.data.idlist[0].newslist.slice(1);
@@ -2831,6 +3101,93 @@ var getList40 = async (noCache) => {
       url: `https://new.qq.com/rain/a/${v.id}`,
       mobileUrl: `https://view.inews.qq.com/k/${v.id}`
     }))
+  };
+};
+
+// src/routes/qqvideo.ts
+import dayjs3 from "dayjs";
+var handleRoute47 = async (_, noCache) => {
+  const listData = await getList46(noCache);
+  const routeData = {
+    name: "qqvideo",
+    title: "\u817E\u8BAF\u89C6\u9891",
+    type: "\u70ED\u641C\u699C",
+    description: "\u7535\u89C6\u5267\u70ED\u641C\u699C",
+    link: "https://v.qq.com/channel/tv",
+    total: listData.data?.length || 0,
+    ...listData
+  };
+  return routeData;
+};
+var requestBody = {
+  page_params: {
+    rank_channel_id: "100113",
+    rank_name: "HotSearch",
+    rank_page_size: "30",
+    tab_mvl_sub_mod_id: "792ac_19e77Sub_1b2",
+    tab_name: "\u70ED\u641C\u699C",
+    tab_type: "hot_rank",
+    tab_vl_data_src: "f5200deb4596bbf3",
+    page_id: "scms_shake",
+    page_type: "scms_shake",
+    source_key: "",
+    tag_id: "",
+    tag_type: "",
+    new_mark_label_enabled: "1"
+  },
+  page_context: { page_index: "1" },
+  flip_info: {
+    page_strategy_id: "",
+    page_module_id: "792ac_19e77",
+    module_strategy_id: {},
+    sub_module_id: "20251106065177",
+    flip_params: {
+      folding_screen_show_num: "",
+      is_mvl: "1",
+      mvl_strategy_info: '{"default_strategy_id":"06755800b45b49238582a6fa1ad0f5c5","default_version":"3836","hit_page_uuid":"b5080d97dc694a5fb50eb9e7c99326ac","hit_tab_info":null,"gray_status_info":null,"bypass_to_un_exp_id":""}',
+      mvl_sub_mod_id: "20251106065177",
+      pad_post_show_num: "",
+      pad_pro_post_show_num: "",
+      pad_pro_small_hor_pic_display_num: "",
+      pad_small_hor_pic_display_num: "",
+      page_id: "scms_shake",
+      page_num: "0",
+      page_type: "scms_shake",
+      post_show_num: "",
+      shake_size: "",
+      small_hor_pic_display_num: "",
+      source_key: "100113",
+      un_policy_id: "06755800b45b49238582a6fa1ad0f5c5",
+      un_strategy_id: "06755800b45b49238582a6fa1ad0f5c5"
+    },
+    relace_children_key: []
+  }
+};
+var getList46 = async (noCache) => {
+  const result = await fetchJson({
+    url: "https://pbaccess.video.qq.com/trpc.vector_layout.page_view.PageService/getCard?video_appid=3000010&vversion_platform=2",
+    method: "POST",
+    headers: { "Content-Type": "application/json", Referer: "https://v.qq.com/" },
+    body: JSON.stringify(requestBody),
+    noCache,
+    ttl: 600
+  });
+  const list = result.data?.data?.card?.children_list?.list?.cards || [];
+  return {
+    ...result,
+    data: list.map((v, index) => {
+      const url = `https://v.qq.com/x/cover/${v.id}.html`;
+      const publishDate = v.params?.publish_date;
+      return {
+        id: v.id || `qqvideo-${index}`,
+        title: v.params?.title || "",
+        desc: v.params?.sub_title,
+        hot: void 0,
+        timestamp: publishDate ? getTime(publishDate) || dayjs3(publishDate).valueOf() : void 0,
+        url,
+        mobileUrl: url
+      };
+    })
   };
 };
 
@@ -2892,9 +3249,9 @@ var listType = {
     params: "news_mil_suda"
   }
 };
-var handleRoute42 = async (c, noCache) => {
+var handleRoute48 = async (c, noCache) => {
   const type = c.req.query("type") || "1";
-  const listData = await getList41({ type }, noCache);
+  const listData = await getList47({ type }, noCache);
   const routeData = {
     name: "sina-news",
     title: "\u65B0\u6D6A\u65B0\u95FB",
@@ -2933,7 +3290,7 @@ var parseData = (data) => {
     throw new Error("Invalid JSON format");
   }
 };
-var getList41 = async (options, noCache) => {
+var getList47 = async (options, noCache) => {
   const { type } = options;
   const { params, www } = listType[type];
   const { year, month, day } = getCurrentDateTime(true);
@@ -2967,9 +3324,9 @@ var typeMap9 = {
   travel: "\u65C5\u6E38\u70ED\u699C",
   esg: "ESG\u70ED\u699C"
 };
-var handleRoute43 = async (c, noCache) => {
+var handleRoute49 = async (c, noCache) => {
   const type = c.req.query("type") || "all";
-  const listData = await getList42({ type }, noCache);
+  const listData = await getList48({ type }, noCache);
   const routeData = {
     name: "sina",
     title: "\u65B0\u6D6A\u7F51",
@@ -2987,7 +3344,7 @@ var handleRoute43 = async (c, noCache) => {
   };
   return routeData;
 };
-var getList42 = async (options, noCache) => {
+var getList48 = async (options, noCache) => {
   const { type } = options;
   const url = `https://newsapp.sina.cn/api/hotlist?newsId=HB-1-snhs%2Ftop_news_list-${type}`;
   const result = await get({ url, noCache });
@@ -3017,9 +3374,9 @@ var typeMap10 = {
   "7": "\u5468\u70ED\u95E8",
   "30": "\u6708\u70ED\u95E8"
 };
-var handleRoute44 = async (c, noCache) => {
+var handleRoute50 = async (c, noCache) => {
   const type = c.req.query("type") || "1";
-  const listData = await getList43({ type }, noCache);
+  const listData = await getList49({ type }, noCache);
   const routeData = {
     name: "smzdm",
     title: "\u4EC0\u4E48\u503C\u5F97\u4E70",
@@ -3037,7 +3394,7 @@ var handleRoute44 = async (c, noCache) => {
   };
   return routeData;
 };
-var getList43 = async (options, noCache) => {
+var getList49 = async (options, noCache) => {
   const { type } = options;
   const url = `https://post.smzdm.com/rank/json_more/?unit=${type}`;
   const result = await get({ url, noCache });
@@ -3059,9 +3416,9 @@ var getList43 = async (options, noCache) => {
 };
 
 // src/routes/sspai.ts
-var handleRoute45 = async (c, noCache) => {
+var handleRoute51 = async (c, noCache) => {
   const type = c.req.query("type") || "\u70ED\u95E8\u6587\u7AE0";
-  const listData = await getList44({ type }, noCache);
+  const listData = await getList50({ type }, noCache);
   const routeData = {
     name: "sspai",
     title: "\u5C11\u6570\u6D3E",
@@ -3078,7 +3435,7 @@ var handleRoute45 = async (c, noCache) => {
   };
   return routeData;
 };
-var getList44 = async (options, noCache) => {
+var getList50 = async (options, noCache) => {
   const { type } = options;
   const url = `https://sspai.com/api/v1/article/tag/page/get?limit=40&tag=${type}`;
   const result = await get({ url, noCache });
@@ -3100,9 +3457,9 @@ var getList44 = async (options, noCache) => {
 };
 
 // src/routes/starrail.ts
-var handleRoute46 = async (c, noCache) => {
+var handleRoute52 = async (c, noCache) => {
   const type = c.req.query("type") || "1";
-  const listData = await getList45({ type }, noCache);
+  const listData = await getList51({ type }, noCache);
   const routeData = {
     name: "starrail",
     title: "\u5D29\u574F\uFF1A\u661F\u7A79\u94C1\u9053",
@@ -3123,7 +3480,7 @@ var handleRoute46 = async (c, noCache) => {
   };
   return routeData;
 };
-var getList45 = async (options, noCache) => {
+var getList51 = async (options, noCache) => {
   const { type } = options;
   const url = `https://bbs-api-static.miyoushe.com/painter/wapi/getNewsList?client_type=4&gids=6&page_size=20&type=${type}`;
   const result = await get({ url, noCache });
@@ -3147,9 +3504,53 @@ var getList45 = async (options, noCache) => {
   };
 };
 
+// src/routes/steam.ts
+import * as cheerio2 from "cheerio";
+var handleRoute53 = async (_, noCache) => {
+  const listData = await getList52(noCache);
+  const routeData = {
+    name: "steam",
+    title: "Steam",
+    type: "\u5728\u7EBF\u4EBA\u6570",
+    description: "\u70ED\u95E8\u6E38\u620F\u5B9E\u65F6\u5728\u7EBF\u4EBA\u6570",
+    link: "https://store.steampowered.com/stats/",
+    total: listData.data?.length || 0,
+    ...listData
+  };
+  return routeData;
+};
+var getList52 = async (noCache) => {
+  const result = await fetchJson({
+    url: "https://store.steampowered.com/stats/stats/",
+    responseType: "text",
+    timeout: 3e4,
+    noCache,
+    ttl: 600
+  });
+  const $ = cheerio2.load(result.data);
+  const list = [];
+  $("#detailStats tr.player_count_row").each((_, el) => {
+    const $a = $(el).find("a.gameLink");
+    const url = $a.attr("href");
+    const title = $a.text().trim();
+    const currentPlayers = $(el).find("td:first-child .currentServers").text().trim();
+    if (!url || !title || !currentPlayers) return;
+    list.push({
+      id: url,
+      title,
+      desc: `\u5F53\u524D\u5728\u7EBF ${currentPlayers} \u4EBA`,
+      hot: Number(currentPlayers.replace(/,/g, "")) || void 0,
+      timestamp: Date.now(),
+      url,
+      mobileUrl: url
+    });
+  });
+  return { ...result, data: list };
+};
+
 // src/routes/thepaper.ts
-var handleRoute47 = async (_, noCache) => {
-  const listData = await getList46(noCache);
+var handleRoute54 = async (_, noCache) => {
+  const listData = await getList53(noCache);
   const routeData = {
     name: "thepaper",
     title: "\u6F8E\u6E43\u65B0\u95FB",
@@ -3160,7 +3561,7 @@ var handleRoute47 = async (_, noCache) => {
   };
   return routeData;
 };
-var getList46 = async (noCache) => {
+var getList53 = async (noCache) => {
   const url = `https://cache.thepaper.cn/contentapi/wwwIndex/rightSidebar`;
   const result = await get({ url, noCache });
   const list = result.data.data.hotNews;
@@ -3179,8 +3580,8 @@ var getList46 = async (noCache) => {
 };
 
 // src/routes/tieba.ts
-var handleRoute48 = async (_, noCache) => {
-  const listData = await getList47(noCache);
+var handleRoute55 = async (_, noCache) => {
+  const listData = await getList54(noCache);
   const routeData = {
     name: "tieba",
     title: "\u767E\u5EA6\u8D34\u5427",
@@ -3192,7 +3593,7 @@ var handleRoute48 = async (_, noCache) => {
   };
   return routeData;
 };
-var getList47 = async (noCache) => {
+var getList54 = async (noCache) => {
   const url = `https://tieba.baidu.com/hottopic/browse/topicList`;
   const result = await get({ url, noCache });
   const list = result.data.data.bang_topic.topic_list;
@@ -3212,8 +3613,8 @@ var getList47 = async (noCache) => {
 };
 
 // src/routes/toutiao.ts
-var handleRoute49 = async (_, noCache) => {
-  const listData = await getList48(noCache);
+var handleRoute56 = async (_, noCache) => {
+  const listData = await getList55(noCache);
   const routeData = {
     name: "toutiao",
     title: "\u4ECA\u65E5\u5934\u6761",
@@ -3224,7 +3625,7 @@ var handleRoute49 = async (_, noCache) => {
   };
   return routeData;
 };
-var getList48 = async (noCache) => {
+var getList55 = async (noCache) => {
   const url = `https://www.toutiao.com/hot-event/hot-board/?origin=toutiao_pc`;
   const result = await get({ url, noCache });
   const list = result.data.data;
@@ -3243,9 +3644,9 @@ var getList48 = async (noCache) => {
 };
 
 // src/routes/v2ex.ts
-var handleRoute50 = async (c, noCache) => {
+var handleRoute57 = async (c, noCache) => {
   const type = c.req.query("type") || "hot";
-  const listData = await getList49({ type }, noCache);
+  const listData = await getList56({ type }, noCache);
   const routeData = {
     name: "v2ex",
     title: "V2EX",
@@ -3265,7 +3666,7 @@ var handleRoute50 = async (c, noCache) => {
   };
   return routeData;
 };
-var getList49 = async (options, noCache) => {
+var getList56 = async (options, noCache) => {
   const { type } = options;
   const url = `https://www.v2ex.com/api/topics/${type}.json`;
   const result = await get({ url, noCache });
@@ -3286,9 +3687,9 @@ var getList49 = async (options, noCache) => {
 };
 
 // src/routes/weatheralarm.ts
-var handleRoute51 = async (c, noCache) => {
+var handleRoute58 = async (c, noCache) => {
   const province = c.req.query("province") || "";
-  const listData = await getList50({ province }, noCache);
+  const listData = await getList57({ province }, noCache);
   const routeData = {
     name: "weatheralarm",
     title: "\u4E2D\u592E\u6C14\u8C61\u53F0",
@@ -3305,7 +3706,7 @@ var handleRoute51 = async (c, noCache) => {
   };
   return routeData;
 };
-var getList50 = async (options, noCache) => {
+var getList57 = async (options, noCache) => {
   const { province } = options;
   const url = `http://www.nmc.cn/rest/findAlarm?pageNo=1&pageSize=20&signaltype=&signallevel=&province=${encodeURIComponent(province || "")}`;
   const result = await get({ url, noCache });
@@ -3325,9 +3726,47 @@ var getList50 = async (options, noCache) => {
   };
 };
 
+// src/routes/wallstreetcn.ts
+var handleRoute59 = async (_, noCache) => {
+  let listData;
+  try {
+    listData = await getList58(noCache);
+  } catch {
+    listData = { fromCache: false, updateTime: (/* @__PURE__ */ new Date()).toISOString(), data: [], message: "\u4E0A\u6E38\u6682\u65F6\u4E0D\u53EF\u7528" };
+  }
+  const routeData = {
+    name: "wallstreetcn",
+    title: "\u534E\u5C14\u8857\u89C1\u95FB",
+    type: "\u70ED\u95E8\u6587\u7AE0",
+    link: "https://wallstreetcn.com/",
+    total: listData.data?.length || 0,
+    ...listData
+  };
+  return routeData;
+};
+var getList58 = async (noCache) => {
+  const result = await fetchJson({
+    url: "https://api-one-wscn.awtmt.com/apiv1/content/articles/hot?period=all",
+    noCache,
+    ttl: 600
+  });
+  const list = result.data?.data?.day_items || [];
+  return {
+    ...result,
+    data: list.map((v) => ({
+      id: v.id,
+      title: v.title || v.content_short || v.content_text,
+      hot: void 0,
+      timestamp: v.display_time ? v.display_time * 1e3 : void 0,
+      url: v.uri,
+      mobileUrl: v.uri
+    }))
+  };
+};
+
 // src/routes/weibo.ts
-var handleRoute52 = async (_, noCache) => {
-  const listData = await getList51(noCache);
+var handleRoute60 = async (_, noCache) => {
+  const listData = await getList59(noCache);
   const routeData = {
     name: "weibo",
     title: "\u5FAE\u535A",
@@ -3339,7 +3778,7 @@ var handleRoute52 = async (_, noCache) => {
   };
   return routeData;
 };
-var getList51 = async (noCache) => {
+var getList59 = async (noCache) => {
   const url = "https://weibo.com/ajax/side/hotSearch";
   const result = await get({
     url,
@@ -3428,9 +3867,9 @@ var typeMap11 = {
   general_novel_rising: "\u5C0F\u8BF4\u699C",
   all: "\u603B\u699C"
 };
-var handleRoute53 = async (c, noCache) => {
+var handleRoute61 = async (c, noCache) => {
   const type = c.req.query("type") || "rising";
-  const listData = await getList52(noCache, type);
+  const listData = await getList60(noCache, type);
   const routeData = {
     name: "weread",
     title: "\u5FAE\u4FE1\u8BFB\u4E66",
@@ -3447,7 +3886,7 @@ var handleRoute53 = async (c, noCache) => {
   };
   return routeData;
 };
-var getList52 = async (noCache, type = "rising") => {
+var getList60 = async (noCache, type = "rising") => {
   const url = `https://weread.qq.com/web/bookListInCategory/${type}?rank=1`;
   const result = await get({
     url,
@@ -3476,9 +3915,61 @@ var getList52 = async (noCache, type = "rising") => {
   };
 };
 
+// src/routes/xueqiu.ts
+var handleRoute62 = async (_, noCache) => {
+  let listData;
+  try {
+    listData = await getList61(noCache);
+  } catch {
+    listData = { fromCache: false, updateTime: (/* @__PURE__ */ new Date()).toISOString(), data: [], message: "\u4E0A\u6E38\u6682\u65F6\u4E0D\u53EF\u7528" };
+  }
+  const routeData = {
+    name: "xueqiu",
+    title: "\u96EA\u7403",
+    type: "\u70ED\u95E8\u80A1\u7968",
+    link: "https://xueqiu.com/",
+    total: listData.data?.length || 0,
+    ...listData
+  };
+  return routeData;
+};
+var UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36";
+var getList61 = async (noCache) => {
+  const result = await fetchJson({
+    url: "https://stock.xueqiu.com/v5/stock/hot_stock/list.json?size=30&_type=10&type=10",
+    noCache,
+    ttl: 600,
+    headers: { "User-Agent": UA, Referer: "https://xueqiu.com/" },
+    resolveHeaders: async () => {
+      const hq = await fetch("https://xueqiu.com/hq", {
+        headers: { "User-Agent": UA },
+        signal: AbortSignal.timeout(15e3)
+      });
+      const cookie = (hq.headers.getSetCookie?.() || []).map((c) => c.split(";")[0]).join("; ");
+      return { cookie };
+    }
+  });
+  const list = result.data?.data?.items || [];
+  return {
+    ...result,
+    data: list.filter((v) => !v.ad).map((v) => {
+      const url = `https://xueqiu.com/s/${v.code}`;
+      return {
+        id: v.code,
+        title: v.name,
+        desc: `${v.percent}% ${v.exchange}`,
+        hot: void 0,
+        timestamp: void 0,
+        url,
+        mobileUrl: url
+      };
+    })
+  };
+};
+
 // src/routes/yystv.ts
-var handleRoute54 = async (_, noCache) => {
-  const listData = await getList53(noCache);
+var handleRoute63 = async (_, noCache) => {
+  const listData = await getList62(noCache);
   const routeData = {
     name: "yystv",
     title: "\u6E38\u7814\u793E",
@@ -3490,7 +3981,7 @@ var handleRoute54 = async (_, noCache) => {
   };
   return routeData;
 };
-var getList53 = async (noCache) => {
+var getList62 = async (noCache) => {
   const url = "https://www.yystv.cn/home/get_home_docs_by_page";
   const result = await get({ url, noCache });
   const list = result.data.data;
@@ -3510,8 +4001,8 @@ var getList53 = async (noCache) => {
 };
 
 // src/routes/zhihu-daily.ts
-var handleRoute55 = async (_, noCache) => {
-  const listData = await getList54(noCache);
+var handleRoute64 = async (_, noCache) => {
+  const listData = await getList63(noCache);
   const routeData = {
     name: "zhihu-daily",
     title: "\u77E5\u4E4E\u65E5\u62A5",
@@ -3523,7 +4014,7 @@ var handleRoute55 = async (_, noCache) => {
   };
   return routeData;
 };
-var getList54 = async (noCache) => {
+var getList63 = async (noCache) => {
   const url = `https://daily.zhihu.com/api/4/news/latest`;
   const result = await get({
     url,
@@ -3550,8 +4041,8 @@ var getList54 = async (noCache) => {
 };
 
 // src/routes/zhihu.ts
-var handleRoute56 = async (_, noCache) => {
-  const listData = await getList55(noCache);
+var handleRoute65 = async (_, noCache) => {
+  const listData = await getList64(noCache);
   const routeData = {
     name: "zhihu",
     title: "\u77E5\u4E4E",
@@ -3562,7 +4053,7 @@ var handleRoute56 = async (_, noCache) => {
   };
   return routeData;
 };
-var getList55 = async (noCache) => {
+var getList64 = async (noCache) => {
   const url = `https://api.zhihu.com/topstory/hot-lists/total?limit=50`;
   const result = await get({
     url,
@@ -3601,56 +4092,65 @@ var routeHandlers = {
   acfun: handleRoute4,
   baidu: handleRoute5,
   bilibili: handleRoute6,
-  coolapk: handleRoute7,
-  csdn: handleRoute8,
-  dgtle: handleRoute9,
-  "douban-group": handleRoute10,
-  "douban-movie": handleRoute11,
-  douyin: handleRoute12,
-  earthquake: handleRoute13,
-  gameres: handleRoute14,
-  geekpark: handleRoute15,
-  genshin: handleRoute16,
-  github: handleRoute17,
-  guokr: handleRoute18,
-  hackernews: handleRoute19,
-  hellogithub: handleRoute20,
-  history: handleRoute21,
-  honkai: handleRoute22,
-  hostloc: handleRoute23,
-  hupu: handleRoute24,
-  huxiu: handleRoute25,
-  ifanr: handleRoute26,
-  "ithome-xijiayi": handleRoute27,
-  ithome: handleRoute28,
-  jianshu: handleRoute29,
-  juejin: handleRoute30,
-  kuaishou: handleRoute31,
-  linuxdo: handleRoute32,
-  lol: handleRoute33,
-  miyoushe: handleRoute34,
-  "netease-news": handleRoute35,
-  newsmth: handleRoute36,
-  ngabbs: handleRoute37,
-  nodeseek: handleRoute38,
-  nytimes: handleRoute39,
-  producthunt: handleRoute40,
-  "qq-news": handleRoute41,
-  "sina-news": handleRoute42,
-  sina: handleRoute43,
-  smzdm: handleRoute44,
-  sspai: handleRoute45,
-  starrail: handleRoute46,
-  thepaper: handleRoute47,
-  tieba: handleRoute48,
-  toutiao: handleRoute49,
-  v2ex: handleRoute50,
-  weatheralarm: handleRoute51,
-  weibo: handleRoute52,
-  weread: handleRoute53,
-  yystv: handleRoute54,
-  "zhihu-daily": handleRoute55,
-  zhihu: handleRoute56
+  chongbuluo: handleRoute7,
+  cls: handleRoute8,
+  coolapk: handleRoute9,
+  csdn: handleRoute10,
+  dgtle: handleRoute11,
+  "douban-group": handleRoute12,
+  "douban-movie": handleRoute13,
+  douyin: handleRoute14,
+  earthquake: handleRoute15,
+  freebuf: handleRoute16,
+  gameres: handleRoute17,
+  geekpark: handleRoute18,
+  genshin: handleRoute19,
+  github: handleRoute20,
+  guokr: handleRoute21,
+  hackernews: handleRoute22,
+  hellogithub: handleRoute23,
+  history: handleRoute24,
+  honkai: handleRoute25,
+  hostloc: handleRoute26,
+  hupu: handleRoute27,
+  huxiu: handleRoute28,
+  ifanr: handleRoute29,
+  ifeng: handleRoute30,
+  iqiyi: handleRoute31,
+  "ithome-xijiayi": handleRoute32,
+  ithome: handleRoute33,
+  jianshu: handleRoute34,
+  juejin: handleRoute35,
+  kuaishou: handleRoute36,
+  linuxdo: handleRoute37,
+  lol: handleRoute38,
+  miyoushe: handleRoute39,
+  "netease-news": handleRoute40,
+  newsmth: handleRoute41,
+  nodeseek: handleRoute42,
+  nowcoder: handleRoute43,
+  nytimes: handleRoute44,
+  producthunt: handleRoute45,
+  "qq-news": handleRoute46,
+  qqvideo: handleRoute47,
+  "sina-news": handleRoute48,
+  sina: handleRoute49,
+  smzdm: handleRoute50,
+  sspai: handleRoute51,
+  starrail: handleRoute52,
+  steam: handleRoute53,
+  thepaper: handleRoute54,
+  tieba: handleRoute55,
+  toutiao: handleRoute56,
+  v2ex: handleRoute57,
+  wallstreetcn: handleRoute59,
+  weatheralarm: handleRoute58,
+  weibo: handleRoute60,
+  weread: handleRoute61,
+  xueqiu: handleRoute62,
+  yystv: handleRoute63,
+  "zhihu-daily": handleRoute64,
+  zhihu: handleRoute65
 };
 
 // src/registry.ts
@@ -3667,8 +4167,8 @@ for (let index = 0; index < allRoutePath.length; index++) {
     const noCache = c.req.query("cache") === "false";
     const limit = c.req.query("limit");
     const rssEnabled = c.req.query("rss") === "true";
-    const handleRoute57 = routeHandlers[router];
-    const listData = await handleRoute57(c, noCache);
+    const handleRoute66 = routeHandlers[router];
+    const listData = await handleRoute66(c, noCache);
     if (limit && listData?.data?.length > parseInt(limit)) {
       listData.total = parseInt(limit);
       listData.data = listData.data.slice(0, parseInt(limit));

@@ -1,9 +1,15 @@
 import type { ListItem, RouterData } from "../types.js";
-import { get } from "../utils/getData.js";
+import { fetchJson } from "../utils/fetchWithCache.js";
 import { load } from "cheerio";
 
 export const handleRoute = async (_: undefined, noCache: boolean) => {
-  const listData = await getList(noCache);
+  let listData;
+  try {
+    listData = await getList(noCache);
+  } catch {
+    // Product Hunt 有 Cloudflare 防护，部分出口 IP 返回挑战页，降级为空列表
+    listData = { fromCache: false, updateTime: new Date().toISOString(), data: [], message: "上游暂时不可用" };
+  }
   const routeData: RouterData = {
     name: "producthunt",
     title: "Product Hunt",
@@ -18,12 +24,14 @@ export const handleRoute = async (_: undefined, noCache: boolean) => {
 
 const getList = async (noCache: boolean) => {
   const baseUrl = "https://www.producthunt.com";
-  const result = await get<string>({
+  const result = await fetchJson<string>({
     url: baseUrl,
+    responseType: "text",
     noCache,
     headers: {
-      userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36"
-    }
+      "User-Agent":
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
+    },
   });
 
   try {

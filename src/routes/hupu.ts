@@ -1,9 +1,14 @@
 import type { RouterData, ListContext, Options } from "../types.js";
-import { get } from "../utils/getData.js";
+import { fetchJson } from "../utils/fetchWithCache.js";
 
 export const handleRoute = async (c: ListContext, noCache: boolean) => {
   const type = c.req.query("type") || "1";
-  const listData = await getList({ type }, noCache);
+  let listData;
+  try {
+    listData = await getList({ type }, noCache);
+  } catch {
+    listData = { fromCache: false, updateTime: new Date().toISOString(), data: [], message: "上游暂时不可用" };
+  }
   const routeData: RouterData = {
     name: "hupu",
     title: "虎扑",
@@ -44,7 +49,7 @@ interface HupuResponse {
 const getList = async (options: Options, noCache: boolean) => {
   const { type } = options;
   const url = `https://m.hupu.com/api/v2/bbs/topicThreads?topicId=${type}&page=1`;
-  const result = await get<HupuResponse>({ url, noCache });
+  const result = await fetchJson<HupuResponse>({ url, noCache });
   const list = result.data.data.topicThreads;
   return {
     ...result,

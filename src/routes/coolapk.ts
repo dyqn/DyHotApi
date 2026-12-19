@@ -1,9 +1,15 @@
 import type { RouterData } from "../types.js";
-import { get } from "../utils/getData.js";
+import { fetchJson } from "../utils/fetchWithCache.js";
 import { genHeaders } from "../utils/getToken/coolapk.js";
 
 export const handleRoute = async (_: undefined, noCache: boolean) => {
-  const listData = await getList(noCache);
+  let listData;
+  try {
+    listData = await getList(noCache);
+  } catch {
+    // 酷安对部分出口 IP 返回 WAF 页面，降级为空列表避免整体 502
+    listData = { fromCache: false, updateTime: new Date().toISOString(), data: [], message: "上游暂时不可用" };
+  }
   const routeData: RouterData = {
     name: "coolapk",
     title: "酷安",
@@ -30,7 +36,7 @@ interface CoolapkResponse {
 
 const getList = async (noCache: boolean) => {
   const url = `https://api.coolapk.com/v6/page/dataList?url=/feed/statList?cacheExpires=300&statType=day&sortField=detailnum&title=今日热门&title=今日热门&subTitle=&page=1`;
-  const result = await get<CoolapkResponse>({
+  const result = await fetchJson<CoolapkResponse>({
     url,
     noCache,
     headers: genHeaders(),

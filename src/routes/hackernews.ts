@@ -1,9 +1,13 @@
 import type { ListItem, RouterData } from "../types.js";
-import { get } from "../utils/getData.js";
-import { load } from "cheerio";
+import { fetchJson } from "../utils/fetchWithCache.js";
 
 export const handleRoute = async (_: undefined, noCache: boolean) => {
-  const listData = await getList(noCache);
+  let listData;
+  try {
+    listData = await getList(noCache);
+  } catch {
+    listData = { fromCache: false, updateTime: new Date().toISOString(), data: [], message: "上游暂时不可用" };
+  }
   const routeData: RouterData = {
     name: "hackernews",
     title: "Hacker News",
@@ -16,47 +20,46 @@ export const handleRoute = async (_: undefined, noCache: boolean) => {
   return routeData;
 };
 
+interface HnItem {
+  id: number;
+  title?: string;
+  score?: number;
+  time?: number;
+  url?: string;
+}
+
+const API = "https://hacker-news.firebaseio.com/v0";
+
+// Hacker News 官方 Firebase API：topstories 取 ID 列表，再并发取每条详情
 const getList = async (noCache: boolean) => {
-  const baseUrl = "https://news.ycombinator.com";
-  const result = await get<string>({
-    url: baseUrl,
+  const idsResult = await fetchJson<number[]>({
+    url: `${API}/topstories.json`,
     noCache,
-    headers: {
-      userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36"
-    }
+    ttl: 600,
   });
-
-  try {
-    const $ = load(result.data);
-    const stories: ListItem[] = [];
-
-    $(".athing").each((_, el) => {
-      const item = $(el);
-      const id = item.attr("id") || "";
-      const title = item.find(".titleline a").first().text().trim();
-      const url = item.find(".titleline a").first().attr("href");
-
-      // 获取分数并转换为数字
-      const scoreText = $(`#score_${id}`).text().match(/\d+/)?.[0];
-      const hot = scoreText ? parseInt(scoreText, 10) : undefined;
-
-      if (id && title) {
-        stories.push({
-          id,
-          title,
-          hot,
-          timestamp: undefined,
-          url: url || `${baseUrl}/item?id=${id}`,
-          mobileUrl: url || `${baseUrl}/item?id=${id}`,
-        });
-      }
+  const ids = (idsResult.data || []).slice(0, 30);
+  const items = await Promise.all(
+    ids.map((id) =>
+      fetchJson<HnItem | null>({
+        url: `${API}/item/${id}.json`,
+        noCache: false,
+        ttl: 3600,
+      }).catch(() => ({ fromCache: false, updateTime: "", data: null })),
+    ),
+  );
+  const data: ListItem[] = [];
+  for (const res of items) {
+    const v = res.data;
+    if (!v?.title) continue;
+    const itemUrl = v.url || `https://news.ycombinator.com/item?id=${v.id}`;
+    data.push({
+      id: v.id,
+      title: v.title,
+      hot: v.score,
+      timestamp: v.time ? v.time * 1000 : undefined,
+      url: itemUrl,
+      mobileUrl: itemUrl,
     });
-
-    return {
-      ...result,
-      data: stories,
-    };
-  } catch (error) {
-    throw new Error(`Failed to parse HackerNews HTML: ${error}`);
   }
+  return { ...idsResult, data };
 };

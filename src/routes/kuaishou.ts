@@ -1,12 +1,17 @@
 import type { ListItem, RouterData } from "../types.js";
-import { get } from "../utils/getData.js";
+import { fetchJson } from "../utils/fetchWithCache.js";
 import { parseChineseNumber } from "../utils/getNum.js";
 import UserAgent from "user-agents";
 
 const APOLLO_STATE_PREFIX = "window.__APOLLO_STATE__=";
 
 export const handleRoute = async (_: undefined, noCache: boolean) => {
-  const listData = await getList(noCache);
+  let listData;
+  try {
+    listData = await getList(noCache);
+  } catch {
+    listData = { fromCache: false, updateTime: new Date().toISOString(), data: [], message: "上游暂时不可用" };
+  }
   const routeData: RouterData = {
     name: "kuaishou",
     title: "快手",
@@ -38,8 +43,9 @@ const getList = async (noCache: boolean) => {
   const userAgent = new UserAgent({
     deviceCategory: "desktop",
   });
-  const result = await get<string>({
+  const result = await fetchJson<string>({
     url,
+    responseType: "text",
     noCache,
     headers: {
       "User-Agent": userAgent.toString(),

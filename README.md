@@ -73,11 +73,22 @@
 | 崩坏3            | 最新动态     | honkai         | ![https://api-hot.dyqn.com/honkai](https://img.shields.io/website.svg?label=honkai&url=https://api-hot.dyqn.com/honkai&cacheSeconds=7200)                         |
 | 崩坏：星穹铁道   | 最新动态     | starrail       | ![https://api-hot.dyqn.com/starrail](https://img.shields.io/website.svg?label=starrail&url=https://api-hot.dyqn.com/starrail&cacheSeconds=7200)                   |
 | 微信读书         | 飙升榜       | weread         | ![https://api-hot.dyqn.com/weread](https://img.shields.io/website.svg?label=weread&url=https://api-hot.dyqn.com/weread&cacheSeconds=7200)                         |
-| NGA              | 热帖         | ngabbs         | ![https://api-hot.dyqn.com/ngabbs](https://img.shields.io/website.svg?label=ngabbs&url=https://api-hot.dyqn.com/ngabbs&cacheSeconds=7200)                         |
+| 腾讯视频         | 热搜榜       | qqvideo        | ![https://api-hot.dyqn.com/qqvideo](https://img.shields.io/website.svg?label=qqvideo&url=https://api-hot.dyqn.com/qqvideo&cacheSeconds=7200)                    |
+| 爱奇艺           | 热播榜       | iqiyi          | ![https://api-hot.dyqn.com/iqiyi](https://img.shields.io/website.svg?label=iqiyi&url=https://api-hot.dyqn.com/iqiyi&cacheSeconds=7200)                          |
 | V2EX             | 主题榜       | v2ex           | ![https://api-hot.dyqn.com/v2ex](https://img.shields.io/website.svg?label=v2ex&url=https://api-hot.dyqn.com/v2ex&cacheSeconds=7200)                               |
 | HelloGitHub      | Trending     | hellogithub    | ![https://api-hot.dyqn.com/hellogithub](https://img.shields.io/website.svg?label=hellogithub&url=https://api-hot.dyqn.com/hellogithub&cacheSeconds=7200)          |
 | 中央气象台       | 全国气象预警 | weatheralarm   | ![https://api-hot.dyqn.com/weatheralarm](https://img.shields.io/website.svg?label=weatheralarm&url=https://api-hot.dyqn.com/weatheralarm&cacheSeconds=7200)       |
 | 中国地震台       | 地震速报     | earthquake     | ![https://api-hot.dyqn.com/earthquake](https://img.shields.io/website.svg?label=earthquake&url=https://api-hot.dyqn.com/earthquake&cacheSeconds=7200)             |
+| Steam            | 在线人数     | steam          | ![https://api-hot.dyqn.com/steam](https://img.shields.io/website.svg?label=steam&url=https://api-hot.dyqn.com/steam&cacheSeconds=7200)                            |
+| Freebuf          | 安全资讯     | freebuf        | ![https://api-hot.dyqn.com/freebuf](https://img.shields.io/website.svg?label=freebuf&url=https://api-hot.dyqn.com/freebuf&cacheSeconds=7200)                      |
+| Product Hunt     | Today        | producthunt    | ![https://api-hot.dyqn.com/producthunt](https://img.shields.io/website.svg?label=producthunt&url=https://api-hot.dyqn.com/producthunt&cacheSeconds=7200)          |
+| Hacker News      | Popular      | hackernews     | ![https://api-hot.dyqn.com/hackernews](https://img.shields.io/website.svg?label=hackernews&url=https://api-hot.dyqn.com/hackernews&cacheSeconds=7200)             |
+| 虫部落           | 热门         | chongbuluo     | ![https://api-hot.dyqn.com/chongbuluo](https://img.shields.io/website.svg?label=chongbuluo&url=https://api-hot.dyqn.com/chongbuluo&cacheSeconds=7200)             |
+| 凤凰网           | 热榜         | ifeng          | ![https://api-hot.dyqn.com/ifeng](https://img.shields.io/website.svg?label=ifeng&url=https://api-hot.dyqn.com/ifeng&cacheSeconds=7200)                            |
+| 牛客             | 热搜榜       | nowcoder       | ![https://api-hot.dyqn.com/nowcoder](https://img.shields.io/website.svg?label=nowcoder&url=https://api-hot.dyqn.com/nowcoder&cacheSeconds=7200)                    |
+| 雪球             | 热门股票     | xueqiu         | ![https://api-hot.dyqn.com/xueqiu](https://img.shields.io/website.svg?label=xueqiu&url=https://api-hot.dyqn.com/xueqiu&cacheSeconds=7200)                          |
+| 财联社           | 热门榜       | cls            | ![https://api-hot.dyqn.com/cls](https://img.shields.io/website.svg?label=cls&url=https://api-hot.dyqn.com/cls&cacheSeconds=7200)                                  |
+| 华尔街见闻       | 热门文章     | wallstreetcn   | ![https://api-hot.dyqn.com/wallstreetcn](https://img.shields.io/website.svg?label=wallstreetcn&url=https://api-hot.dyqn.com/wallstreetcn&cacheSeconds=7200)        |
 | 历史上的今天     | 月-日        | history        | ![https://api-hot.dyqn.com/history](https://img.shields.io/website.svg?label=history&url=https://api-hot.dyqn.com/history&cacheSeconds=7200)                      |
 
 </details>
