@@ -67,6 +67,27 @@ import { handleRoute as r_xueqiu } from "./xueqiu.js";
 import { handleRoute as r_yystv } from "./yystv.js";
 import { handleRoute as r_zhihu_daily } from "./zhihu-daily.js";
 import { handleRoute as r_zhihu } from "./zhihu.js";
+import { handleRoute as r_36kr_quick } from "./36kr-quick.js";
+import { handleRoute as r_aihot } from "./aihot.js";
+import { handleRoute as r_bilibili_hot_search } from "./bilibili-hot-search.js";
+import { handleRoute as r_bilibili_hot_video } from "./bilibili-hot-video.js";
+import { handleRoute as r_cankaoxiaoxi } from "./cankaoxiaoxi.js";
+import { handleRoute as r_chongbuluo_latest } from "./chongbuluo-latest.js";
+import { handleRoute as r_cls_depth } from "./cls-depth.js";
+import { handleRoute as r_cls_telegraph } from "./cls-telegraph.js";
+import { handleRoute as r_dongqiudi } from "./dongqiudi.js";
+import { handleRoute as r_fastbull_express } from "./fastbull-express.js";
+import { handleRoute as r_fastbull_news } from "./fastbull-news.js";
+import { handleRoute as r_gelonghui } from "./gelonghui.js";
+import { handleRoute as r_jin10 } from "./jin10.js";
+import { handleRoute as r_kaopu } from "./kaopu.js";
+import { handleRoute as r_mktnews_flash } from "./mktnews-flash.js";
+import { handleRoute as r_pcbeta_windows11 } from "./pcbeta-windows11.js";
+import { handleRoute as r_solidot } from "./solidot.js";
+import { handleRoute as r_sputniknewscn } from "./sputniknewscn.js";
+import { handleRoute as r_wallstreetcn_news } from "./wallstreetcn-news.js";
+import { handleRoute as r_wallstreetcn_quick } from "./wallstreetcn-quick.js";
+import { handleRoute as r_zaobao } from "./zaobao.js";
 
 // 各路由 handleRoute 首参手势不一（多数未使用，标注为 undefined），
 // 统一用宽松类型以兼容 registry 调用（原有动态 import 亦为 any）。
@@ -139,4 +160,25 @@ export const routeHandlers: Record<string, RouteHandler> = {
   yystv: r_yystv,
   "zhihu-daily": r_zhihu_daily,
   zhihu: r_zhihu,
+  "36kr-quick": r_36kr_quick,
+  "bilibili-hot-search": r_bilibili_hot_search,
+  "bilibili-hot-video": r_bilibili_hot_video,
+  "chongbuluo-latest": r_chongbuluo_latest,
+  "cls-depth": r_cls_depth,
+  "cls-telegraph": r_cls_telegraph,
+  "fastbull-express": r_fastbull_express,
+  "fastbull-news": r_fastbull_news,
+  "mktnews-flash": r_mktnews_flash,
+  "pcbeta-windows11": r_pcbeta_windows11,
+  "wallstreetcn-news": r_wallstreetcn_news,
+  "wallstreetcn-quick": r_wallstreetcn_quick,
+  aihot: r_aihot,
+  cankaoxiaoxi: r_cankaoxiaoxi,
+  dongqiudi: r_dongqiudi,
+  gelonghui: r_gelonghui,
+  jin10: r_jin10,
+  kaopu: r_kaopu,
+  solidot: r_solidot,
+  sputniknewscn: r_sputniknewscn,
+  zaobao: r_zaobao,
 };

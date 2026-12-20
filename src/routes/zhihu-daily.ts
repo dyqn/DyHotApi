@@ -1,5 +1,5 @@
 import type { RouterData } from "../types.js";
-import { get } from "../utils/getData.js";
+import { fetchJson } from "../utils/fetchWithCache.js";
 
 export const handleRoute = async (_: undefined, noCache: boolean) => {
   const listData = await getList(noCache);
@@ -19,6 +19,7 @@ interface ZhihuDailyStory {
   id: string;
   title: string;
   images?: string[];
+  image?: string;
   hint: string;
   type: number;
   url: string;
@@ -26,11 +27,12 @@ interface ZhihuDailyStory {
 
 interface ZhihuDailyResponse {
   stories: ZhihuDailyStory[];
+  top_stories?: ZhihuDailyStory[];
 }
 
 const getList = async (noCache: boolean) => {
   const url = `https://daily.zhihu.com/api/4/news/latest`;
-  const result = await get<ZhihuDailyResponse>({
+  const result = await fetchJson<ZhihuDailyResponse>({
     url,
     noCache,
     headers: {
@@ -38,13 +40,25 @@ const getList = async (noCache: boolean) => {
       Host: "daily.zhihu.com",
     },
   });
-  const list = result.data.stories.filter((el) => el.type === 0);
+
+  // 官方接口每天仅返回 4 条 stories + 5 条 top_stories，
+  // 合并去重后可得约 8 条，top_stories 的封面更完整
+  const stories = result.data.stories.filter((el) => el.type === 0);
+  const topStories = result.data.top_stories ?? [];
+  const seen = new Set<string>();
+  const merged: ZhihuDailyStory[] = [];
+  for (const item of [...topStories, ...stories]) {
+    if (seen.has(String(item.id))) continue;
+    seen.add(String(item.id));
+    merged.push(item);
+  }
+
   return {
     ...result,
-    data: list.map((v) => ({
+    data: merged.map((v) => ({
       id: v.id,
       title: v.title,
-      cover: v.images?.[0] ?? undefined,
+      cover: v.images?.[0] ?? v.image ?? undefined,
       author: v.hint,
       hot: undefined,
       timestamp: undefined,

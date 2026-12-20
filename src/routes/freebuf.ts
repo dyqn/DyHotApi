@@ -3,7 +3,13 @@ import { fetchJson } from "../utils/fetchWithCache.js";
 import { parseRSS } from "../utils/parseRSS.js";
 
 export const handleRoute = async (_: undefined, noCache: boolean) => {
-  const listData = await getList(noCache);
+  let listData;
+  try {
+    listData = await getList(noCache);
+  } catch {
+    // Freebuf RSS 偶发被 WAF 拦截，降级为空列表避免整条路由 502
+    listData = { fromCache: false, updateTime: new Date().toISOString(), data: [], message: "上游暂时不可用" };
+  }
   const routeData: RouterData = {
     name: "freebuf",
     title: "Freebuf",

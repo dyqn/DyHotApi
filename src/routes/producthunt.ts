@@ -1,13 +1,13 @@
 import type { ListItem, RouterData } from "../types.js";
 import { fetchJson } from "../utils/fetchWithCache.js";
-import { load } from "cheerio";
+import { parseRSS } from "../utils/parseRSS.js";
 
 export const handleRoute = async (_: undefined, noCache: boolean) => {
   let listData;
   try {
     listData = await getList(noCache);
   } catch {
-    // Product Hunt 有 Cloudflare 防护，部分出口 IP 返回挑战页，降级为空列表
+    // Product Hunt 官网 HTML 有 Cloudflare 防护，Atom feed 偶发也会失败，降级为空列表
     listData = { fromCache: false, updateTime: new Date().toISOString(), data: [], message: "上游暂时不可用" };
   }
   const routeData: RouterData = {
@@ -22,46 +22,29 @@ export const handleRoute = async (_: undefined, noCache: boolean) => {
   return routeData;
 };
 
+// 官方 Atom feed：HTML 首页被 Cloudflare 拦截（403），feed 可稳定访问
 const getList = async (noCache: boolean) => {
-  const baseUrl = "https://www.producthunt.com";
   const result = await fetchJson<string>({
-    url: baseUrl,
+    url: "https://www.producthunt.com/feed",
     responseType: "text",
     noCache,
-    headers: {
-      "User-Agent":
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
-    },
+    ttl: 600,
+  });
+  const items = await parseRSS(result.data);
+
+  const data: ListItem[] = items.map((item, index) => {
+    const url = item.link || "https://www.producthunt.com/";
+    const timestamp = item.pubDate ? new Date(item.pubDate).getTime() : NaN;
+    return {
+      id: item.guid || item.link || `producthunt-${index}`,
+      title: item.title || "",
+      desc: item.contentSnippet,
+      hot: undefined,
+      timestamp: Number.isNaN(timestamp) ? undefined : timestamp,
+      url,
+      mobileUrl: url,
+    };
   });
 
-  try {
-    const $ = load(result.data);
-    const stories: ListItem[] = [];
-
-    $("[data-test=homepage-section-0] [data-test^=post-item]").each((_, el) => {
-      const a = $(el).find("a").first();
-      const path = a.attr("href");
-      const title = $(el).find("a[data-test^=post-name]").text().trim();
-      const id = $(el).attr("data-test")?.replace("post-item-", "");
-      const vote = $(el).find("[data-test=vote-button]").text().trim();
-
-      if (path && id && title) {
-        stories.push({
-          id,
-          title,
-          hot: parseInt(vote) || undefined,
-          timestamp: undefined,
-          url: `${baseUrl}${path}`,
-          mobileUrl: `${baseUrl}${path}`,
-        });
-      }
-    });
-
-    return {
-      ...result,
-      data: stories,
-    };
-  } catch (error) {
-    throw new Error(`Failed to parse Product Hunt HTML: ${error}`);
-  }
+  return { ...result, data };
 };
