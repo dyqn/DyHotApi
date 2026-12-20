@@ -1,0 +1,9 @@
+{
+  "schedules": [
+    {
+      "name": "refresh-hot-lists",
+      "cron": "*/15 * * * *",
+      "path": "/cron/refresh"
+    }
+  ]
+}

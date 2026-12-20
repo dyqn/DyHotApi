@@ -19,6 +19,9 @@ export type Config = {
   ZHIHU_COOKIE: string;
   FILTER_WEIBO_ADVERTISEMENT: boolean;
   SERVERLESS: boolean;
+  KV_BINDING: string;
+  USE_KV: boolean;
+  CRON_SECRET: string;
 };
 
 // 验证并提取环境变量
@@ -60,4 +63,10 @@ export const config: Config = {
   FILTER_WEIBO_ADVERTISEMENT: getBooleanEnvVariable("FILTER_WEIBO_ADVERTISEMENT", false),
   // Serverless 模式（EdgeOne / ESA 等）：关闭文件日志、跳过本地静态文件服务
   SERVERLESS: getBooleanEnvVariable("SERVERLESS", false),
+  // EdgeOne KV 绑定名（在平台控制台把 KV 命名空间绑定为该变量名）
+  KV_BINDING: getEnvVariable("KV_BINDING") || "HOT_CACHE",
+  // 是否使用 EdgeOne KV 作为共享缓存（本地/未绑定时保持关闭）
+  USE_KV: getBooleanEnvVariable("USE_KV", false),
+  // 定时预热接口的密钥（通过 ?secret= 传入；留空则不校验）
+  CRON_SECRET: getEnvVariable("CRON_SECRET") || "",
 };

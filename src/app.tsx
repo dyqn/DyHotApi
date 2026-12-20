@@ -11,8 +11,15 @@ import robotstxt from "./robots.txt.js";
 import NotFound from "./views/NotFound.js";
 import Home from "./views/Home.js";
 import Error from "./views/Error.js";
+import { runWithEnv } from "./utils/requestContext.js";
 
 const app = new Hono();
+
+// 将 EdgeOne 传入的 env（含 KV 绑定）注入到本次请求的异步上下文，
+// 供缓存层读取。必须放在最前面，确保下游所有处理器都在上下文内执行。
+app.use("*", async (c, next) => {
+  await runWithEnv((c.env as Record<string, unknown>) ?? {}, () => next());
+});
 
 // 压缩响应
 app.use(compress());

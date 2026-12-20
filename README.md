@@ -200,7 +200,25 @@ sh ./deploy.sh
 3. 函数入口为 `cloud-functions/[[default]].js`，由平台自动识别并接管全部路由，无需手动启动服务
 4. 静态资源（favicon 等）随 `public/` 目录由 CDN 直接分发
 
-> 边缘函数为多实例、无共享内存架构。进程内 `node-cache` 在实例间不共享，若需跨实例缓存请配置 `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD` 使用外部 Redis。
+#### 共享缓存（强烈建议）
+
+边缘函数为多实例、无共享内存架构，进程内 `node-cache` 在实例间不共享——冷启动时缓存为空会导致所有源同时回源，表现为加载慢、大面积失败。推荐启用 EdgeOne KV 作为跨实例共享缓存：
+
+1. 控制台创建 KV 命名空间（免费版可用）
+2. 将该命名空间绑定到函数环境变量 `HOT_CACHE`（与 `KV_BINDING` 一致）
+3. 增加环境变量：`USE_KV=true`、`KV_BINDING=HOT_CACHE`
+4. 重新部署后，缓存写入 KV，各实例共享，命中不再回源
+
+> 也可改用外部 Redis：`REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD`，效果相同，但 EdgeOne KV 无需额外服务、延迟更低。
+
+#### 定时预热（可选，进一步提速）
+
+配置定时任务后，每 15 分钟自动抓取全部源写入 KV，用户访问时几乎全部命中缓存：
+
+1. `edgeone.json` 已声明 `schedules`，每 15 分钟请求 `/cron/refresh`
+2. 建议设置环境变量 `CRON_SECRET` 为随机字符串；设置后需通过 `/cron/refresh?secret=<值>` 访问
+3. 若平台未自动加载 `edgeone.json` 的 schedules，可用任意外部 cron 服务（如 cron-job.org）定时 GET 该地址
+4. 预热过程单个源失败不影响其他源，接口返回各源的抓取统计
 
 ### 阿里云 ESA 部署
 

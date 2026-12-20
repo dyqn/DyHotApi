@@ -2,6 +2,7 @@ import { config } from "./config.js";
 import { Hono } from "hono";
 import getRSS from "./utils/getRSS.js";
 import { routeHandlers } from "./routes/manifest.js";
+import { refreshAll, isAuthorized } from "./routes/cron.js";
 
 const app = new Hono();
 
@@ -50,6 +51,13 @@ for (let index = 0; index < allRoutePath.length; index++) {
   // 请求方式错误
   listApp.all("*", (c) => c.json({ code: 405, message: "Method Not Allowed" }, 405));
 }
+
+// 定时预热接口（内部使用，需密钥）
+app.get("/cron/refresh", async (c) => {
+  if (!isAuthorized(c)) return c.json({ code: 403, message: "Forbidden" }, 403);
+  const data = await refreshAll(c);
+  return c.json(data);
+});
 
 // 获取全部路由
 app.get("/all", (c) =>

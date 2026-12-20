@@ -3,6 +3,24 @@ import { stringify, parse } from "flatted";
 import logger from "./logger.js";
 import NodeCache from "node-cache";
 import Redis from "ioredis";
+import { getRequestEnv } from "./requestContext.js";
+
+// EdgeOne KV 的最小接口（平台注入的绑定对象）
+interface KVBinding {
+  get(key: string): Promise<string | null>;
+  put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
+  delete(key: string): Promise<void>;
+}
+
+// 从当前请求上下文里取 KV 绑定；未绑定或未开启时返回 undefined
+const getKV = (): KVBinding | undefined => {
+  if (!config.USE_KV) return undefined;
+  const binding = getRequestEnv()[config.KV_BINDING] as KVBinding | undefined;
+  if (binding && typeof binding.get === "function" && typeof binding.put === "function") {
+    return binding;
+  }
+  return undefined;
+};
 
 interface CacheData {
   updateTime: string;
@@ -40,6 +58,8 @@ let isRedisTried: boolean = false;
 
 // Redis 连接状态
 const ensureRedisConnection = async () => {
+  // Serverless 下使用 KV 共享缓存，跳过本地 Redis 连接尝试
+  if (config.SERVERLESS) return;
   if (isRedisTried) return;
   try {
     if (redis.status !== "ready" && redis.status !== "connecting") await redis.connect();
@@ -81,6 +101,18 @@ cache.on("del", (key) => {
  * @returns 缓存数据
  */
 export const getCache = async (key: string): Promise<CacheData | undefined> => {
+  // EdgeOne KV：跨实例共享，命中即返回，避免冷启动全量回源
+  const kv = getKV();
+  if (kv) {
+    try {
+      const raw = await kv.get(key);
+      if (raw) return parse(raw) as CacheData;
+    } catch (error) {
+      logger.error(
+        `📦 [KV] get error: ${error instanceof Error ? error.message : "Unknown error"}`,
+      );
+    }
+  }
   await ensureRedisConnection();
   if (isRedisAvailable) {
     try {
@@ -107,6 +139,18 @@ export const setCache = async (
   value: CacheData,
   ttl: number = config.CACHE_TTL,
 ): Promise<boolean> => {
+  // EdgeOne KV：跨实例共享，设置 TTL 自动过期
+  const kv = getKV();
+  if (kv && !Buffer.isBuffer(value?.data)) {
+    try {
+      await kv.put(key, stringify(value), { expirationTtl: ttl });
+      logger.info(`💾 [KV] ${key} has been cached`);
+    } catch (error) {
+      logger.error(
+        `📦 [KV] set error: ${error instanceof Error ? error.message : "Unknown error"}`,
+      );
+    }
+  }
   // 尝试写入 Redis
   if (isRedisAvailable && !Buffer.isBuffer(value?.data)) {
     try {
@@ -129,6 +173,17 @@ export const setCache = async (
  * @returns 是否删除成功
  */
 export const delCache = async (key: string): Promise<boolean> => {
+  const kv = getKV();
+  if (kv) {
+    try {
+      await kv.delete(key);
+      logger.info(`🗑️ [KV] ${key} has been deleted`);
+    } catch (error) {
+      logger.error(
+        `📦 [KV] delete error: ${error instanceof Error ? error.message : "Unknown error"}`,
+      );
+    }
+  }
   let redisSuccess = true;
   try {
     await redis.del(key);

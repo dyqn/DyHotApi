@@ -39,7 +39,13 @@ var config = {
   ZHIHU_COOKIE: getEnvVariable("ZHIHU_COOKIE") || "",
   FILTER_WEIBO_ADVERTISEMENT: getBooleanEnvVariable("FILTER_WEIBO_ADVERTISEMENT", false),
   // Serverless 模式（EdgeOne / ESA 等）：关闭文件日志、跳过本地静态文件服务
-  SERVERLESS: getBooleanEnvVariable("SERVERLESS", false)
+  SERVERLESS: getBooleanEnvVariable("SERVERLESS", false),
+  // EdgeOne KV 绑定名（在平台控制台把 KV 命名空间绑定为该变量名）
+  KV_BINDING: getEnvVariable("KV_BINDING") || "HOT_CACHE",
+  // 是否使用 EdgeOne KV 作为共享缓存（本地/未绑定时保持关闭）
+  USE_KV: getBooleanEnvVariable("USE_KV", false),
+  // 定时预热接口的密钥（通过 ?secret= 传入；留空则不校验）
+  CRON_SECRET: getEnvVariable("CRON_SECRET") || ""
 };
 
 // src/app.tsx
@@ -181,6 +187,22 @@ var getRSS_default = getRSS;
 import { stringify, parse } from "flatted";
 import NodeCache from "node-cache";
 import Redis from "ioredis";
+
+// src/utils/requestContext.ts
+import { AsyncLocalStorage } from "node:async_hooks";
+var storage = new AsyncLocalStorage();
+var runWithEnv = (env, fn) => storage.run(env, fn);
+var getRequestEnv = () => storage.getStore() ?? {};
+
+// src/utils/cache.ts
+var getKV = () => {
+  if (!config.USE_KV) return void 0;
+  const binding = getRequestEnv()[config.KV_BINDING];
+  if (binding && typeof binding.get === "function" && typeof binding.put === "function") {
+    return binding;
+  }
+  return void 0;
+};
 var cache = new NodeCache({
   // 缓存过期时间（ 秒 ）
   stdTTL: config.CACHE_TTL,
@@ -205,6 +227,7 @@ var redis = new Redis({
 var isRedisAvailable = false;
 var isRedisTried = false;
 var ensureRedisConnection = async () => {
+  if (config.SERVERLESS) return;
   if (isRedisTried) return;
   try {
     if (redis.status !== "ready" && redis.status !== "connecting") await redis.connect();
@@ -235,6 +258,17 @@ cache.on("del", (key) => {
   logger_default.info(`\u{1F5D1}\uFE0F [NodeCache] Key "${key}" has been deleted.`);
 });
 var getCache = async (key) => {
+  const kv = getKV();
+  if (kv) {
+    try {
+      const raw = await kv.get(key);
+      if (raw) return parse(raw);
+    } catch (error) {
+      logger_default.error(
+        `\u{1F4E6} [KV] get error: ${error instanceof Error ? error.message : "Unknown error"}`
+      );
+    }
+  }
   await ensureRedisConnection();
   if (isRedisAvailable) {
     try {
@@ -249,6 +283,17 @@ var getCache = async (key) => {
   return cache.get(key);
 };
 var setCache = async (key, value, ttl = config.CACHE_TTL) => {
+  const kv = getKV();
+  if (kv && !Buffer.isBuffer(value?.data)) {
+    try {
+      await kv.put(key, stringify(value), { expirationTtl: ttl });
+      logger_default.info(`\u{1F4BE} [KV] ${key} has been cached`);
+    } catch (error) {
+      logger_default.error(
+        `\u{1F4E6} [KV] set error: ${error instanceof Error ? error.message : "Unknown error"}`
+      );
+    }
+  }
   if (isRedisAvailable && !Buffer.isBuffer(value?.data)) {
     try {
       await redis.set(key, stringify(value), "EX", ttl);
@@ -264,6 +309,17 @@ var setCache = async (key, value, ttl = config.CACHE_TTL) => {
   return success;
 };
 var delCache = async (key) => {
+  const kv = getKV();
+  if (kv) {
+    try {
+      await kv.delete(key);
+      logger_default.info(`\u{1F5D1}\uFE0F [KV] ${key} has been deleted`);
+    } catch (error) {
+      logger_default.error(
+        `\u{1F4E6} [KV] delete error: ${error instanceof Error ? error.message : "Unknown error"}`
+      );
+    }
+  }
   let redisSuccess = true;
   try {
     await redis.del(key);
@@ -4153,6 +4209,44 @@ var routeHandlers = {
   zhihu: handleRoute65
 };
 
+// src/routes/cron.ts
+var CONCURRENCY = 8;
+var refreshAll = async (c) => {
+  const names = Object.keys(routeHandlers);
+  const results = [];
+  let index = 0;
+  const worker = async () => {
+    while (index < names.length) {
+      const name = names[index++];
+      try {
+        const result = await routeHandlers[name](c, true);
+        results.push({ name, ok: true, count: result?.data?.length ?? 0 });
+      } catch (error) {
+        results.push({
+          name,
+          ok: false,
+          error: error instanceof Error ? error.message.slice(0, 120) : "unknown"
+        });
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, names.length) }, worker));
+  const ok = results.filter((r) => r.ok).length;
+  logger_default.info(`\u23F0 [CRON] refreshed ${ok}/${names.length} sources`);
+  return {
+    code: 200,
+    total: names.length,
+    ok,
+    failed: names.length - ok,
+    results,
+    updateTime: (/* @__PURE__ */ new Date()).toISOString()
+  };
+};
+var isAuthorized = (c) => {
+  if (!config.CRON_SECRET) return true;
+  return c.req.query("secret") === config.CRON_SECRET;
+};
+
 // src/registry.ts
 var app = new Hono();
 var allRoutePath = Object.keys(routeHandlers);
@@ -4186,6 +4280,11 @@ for (let index = 0; index < allRoutePath.length; index++) {
   });
   listApp.all("*", (c) => c.json({ code: 405, message: "Method Not Allowed" }, 405));
 }
+app.get("/cron/refresh", async (c) => {
+  if (!isAuthorized(c)) return c.json({ code: 403, message: "Forbidden" }, 403);
+  const data = await refreshAll(c);
+  return c.json(data);
+});
 app.get(
   "/all",
   (c) => c.json(
@@ -4608,6 +4707,9 @@ var Error_default = Error2;
 // src/app.tsx
 import { jsx as jsx5 } from "hono/jsx/jsx-runtime";
 var app2 = new Hono2();
+app2.use("*", async (c, next) => {
+  await runWithEnv(c.env ?? {}, () => next());
+});
 app2.use(compress());
 app2.use(prettyJSON());
 app2.use(trimTrailingSlash());
