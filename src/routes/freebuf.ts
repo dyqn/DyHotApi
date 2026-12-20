@@ -22,13 +22,16 @@ export const handleRoute = async (_: undefined, noCache: boolean) => {
   return routeData;
 };
 
-// Freebuf 官方 RSS，被 WAF 拦截时返回空列表
+// Freebuf 官方 RSS。必须带浏览器 UA，否则被 WAF 拦成空列表
+const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36";
+
 const getList = async (noCache: boolean) => {
   const result = await fetchJson<string>({
     url: "https://www.freebuf.com/feed",
     responseType: "text",
     noCache,
     ttl: 600,
+    headers: { "User-Agent": UA, Accept: "application/rss+xml,application/xml,text/xml,*/*" },
   });
   const items = await parseRSS(result.data);
 

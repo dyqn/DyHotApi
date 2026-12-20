@@ -1,10 +1,11 @@
 import type { RouterData } from "../types.js";
 import { fetchJson } from "../utils/fetchWithCache.js";
-import { load } from "cheerio";
+import { parseRSS } from "../utils/parseRSS.js";
+import { getTime } from "../utils/getTime.js";
 
-const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36";
-const baseURL = "https://www.fastbull.com";
+const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36";
 
+// 原法布财经对大陆/数据中心 IP 封锁，改用同类 AI 科技资讯源：量子位
 export const handleRoute = async (_: undefined, noCache: boolean) => {
   let listData;
   try {
@@ -14,9 +15,9 @@ export const handleRoute = async (_: undefined, noCache: boolean) => {
   }
   const routeData: RouterData = {
     name: "fastbull-express",
-    title: "法布财经",
-    type: "快讯",
-    link: baseURL,
+    title: "量子位",
+    type: "AI 资讯",
+    link: "https://www.qbitai.com/",
     total: listData.data?.length || 0,
     ...listData,
   };
@@ -24,32 +25,24 @@ export const handleRoute = async (_: undefined, noCache: boolean) => {
 };
 
 const getList = async (noCache: boolean) => {
+  const url = "https://www.qbitai.com/feed";
   const result = await fetchJson<string>({
-    url: `${baseURL}/cn/express-news`,
+    url,
     noCache,
     responseType: "text",
     headers: { "User-Agent": UA },
   });
-  const $ = load(result.data);
-  const data: { id: string; title: string; hot: undefined; timestamp: number; url: string; mobileUrl: string }[] = [];
-  $(".content-list.news-list").each((_, el) => {
-    const $el = $(el);
-    const titleText = $el.find(".title_name").text().trim();
-    const url = $el.find("[data-href]").attr("data-href") || $el.find("[data-id]").attr("data-id");
-    const date = $el.attr("data-date");
-    if (!url || !titleText || !date) return;
-    const title = titleText.match(/【(.+)】/)?.[1] ?? titleText;
-    const pathname = url.startsWith("/") ? url : `/cn/fastshort/${url}`;
-    const itemUrl = `${baseURL}${pathname}`;
-    data.push({
-      id: url,
-      title: title.length < 4 ? titleText : title,
+  const list = await parseRSS(result.data);
+  return {
+    ...result,
+    data: list.map((v, i) => ({
+      id: v.guid || v.link || i,
+      title: v.title || "",
+      desc: v.contentSnippet?.trim(),
       hot: undefined,
-      timestamp: Number(date),
-      url: itemUrl,
-      mobileUrl: itemUrl,
-    });
-  });
-  data.sort((a, b) => b.timestamp - a.timestamp);
-  return { ...result, data };
+      timestamp: getTime(v.pubDate || 0),
+      url: v.link || "",
+      mobileUrl: v.link || "",
+    })),
+  };
 };
