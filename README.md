@@ -80,7 +80,6 @@
 | 中央气象台       | 全国气象预警 | weatheralarm   | ![https://api-hot.dyqn.com/weatheralarm](https://img.shields.io/website.svg?label=weatheralarm&url=https://api-hot.dyqn.com/weatheralarm&cacheSeconds=7200)       |
 | 中国地震台       | 地震速报     | earthquake     | ![https://api-hot.dyqn.com/earthquake](https://img.shields.io/website.svg?label=earthquake&url=https://api-hot.dyqn.com/earthquake&cacheSeconds=7200)             |
 | Steam            | 在线人数     | steam          | ![https://api-hot.dyqn.com/steam](https://img.shields.io/website.svg?label=steam&url=https://api-hot.dyqn.com/steam&cacheSeconds=7200)                            |
-| Freebuf          | 安全资讯     | freebuf        | ![https://api-hot.dyqn.com/freebuf](https://img.shields.io/website.svg?label=freebuf&url=https://api-hot.dyqn.com/freebuf&cacheSeconds=7200)                      |
 | Product Hunt     | Today        | producthunt    | ![https://api-hot.dyqn.com/producthunt](https://img.shields.io/website.svg?label=producthunt&url=https://api-hot.dyqn.com/producthunt&cacheSeconds=7200)          |
 | Hacker News      | Popular      | hackernews     | ![https://api-hot.dyqn.com/hackernews](https://img.shields.io/website.svg?label=hackernews&url=https://api-hot.dyqn.com/hackernews&cacheSeconds=7200)             |
 | 虫部落           | 热门         | chongbuluo     | ![https://api-hot.dyqn.com/chongbuluo](https://img.shields.io/website.svg?label=chongbuluo&url=https://api-hot.dyqn.com/chongbuluo&cacheSeconds=7200)             |

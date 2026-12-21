@@ -17,7 +17,6 @@ import { handleRoute as r_douban_group } from "./douban-group.js";
 import { handleRoute as r_douban_movie } from "./douban-movie.js";
 import { handleRoute as r_douyin } from "./douyin.js";
 import { handleRoute as r_earthquake } from "./earthquake.js";
-import { handleRoute as r_freebuf } from "./freebuf.js";
 import { handleRoute as r_gameres } from "./gameres.js";
 import { handleRoute as r_geekpark } from "./geekpark.js";
 import { handleRoute as r_genshin } from "./genshin.js";
@@ -110,7 +109,6 @@ export const routeHandlers: Record<string, RouteHandler> = {
   "douban-movie": r_douban_movie,
   douyin: r_douyin,
   earthquake: r_earthquake,
-  freebuf: r_freebuf,
   gameres: r_gameres,
   geekpark: r_geekpark,
   genshin: r_genshin,
